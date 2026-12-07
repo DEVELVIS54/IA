@@ -1,1 +1,8 @@
-.env  #pour empecher le commite du fichien .env
+﻿# Secrets : ne jamais commiter
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
