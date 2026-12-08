@@ -1,0 +1,22 @@
+# Dépendances de l'hébergement gratuit (Render, 512 Mo) : pas de torch ni de
+# sentence-transformers ; le modèle d'embedding tourne en ONNX (juridique/services/onnx_encoder.py).
+# requirements.txt reste la liste complète pour Docker et le développement local.
+Django==5.2.6
+djangorestframework==3.17.1
+djangorestframework-simplejwt==5.5.1
+django-cors-headers==4.9.0
+django-ratelimit==4.1.0
+django-redis==6.0.0
+psycopg2-binary==2.9.11
+pgvector==0.4.2
+gunicorn==25.3.0
+python-decouple==3.8
+python-dotenv==1.2.2
+pypdf==6.10.2
+openai==2.37.0
+whitenoise==6.12.0
+requests==2.33.1
+numpy==2.4.4
+onnxruntime>=1.20
+sentencepiece>=0.2
+dj-database-url>=2.1

@@ -1,4 +1,3 @@
-# juridique/services/rag_service.py
 import hashlib
 import json
 from django.core.cache import cache
@@ -60,7 +59,7 @@ Génère 3 reformulations différentes de cette question juridique pour amélior
 Réponds UNIQUEMENT avec un JSON : {{"queries": ["reformulation1", "reformulation2", "reformulation3"]}}
 Question : {question}"""
 
-SIMILARITY_THRESHOLD = 0.38
+SIMILARITY_THRESHOLD = 0.30
 TOP_K = 8
 
 MOTS_CONV = [
@@ -78,7 +77,6 @@ MOTS_HORS_CONTEXTE = [
     'programmation', 'crypto', 'bitcoin', 'blague', 'amour'
 ]
 
-#classe de rag service
 class RAGService:
     def __init__(self):
         self.embedding_service = EmbeddingService()
@@ -147,6 +145,7 @@ class RAGService:
             except Exception:
                 continue
 
+        # Recherche par mots-clés dans contenu
         mots_cles = [m for m in question.split() if len(m) > 4]
         if mots_cles:
             q_filter = Q()
@@ -161,6 +160,22 @@ class RAGService:
                 if c.id not in seen_ids:
                     seen_ids.add(c.id)
                     all_chunks.append((0.4, c))
+
+        # Recherche par titre du document
+        mots_titre = [m for m in question.split() if len(m) > 3]
+        if mots_titre:
+            t_filter = Q()
+            for mot in mots_titre:
+                t_filter |= Q(document__titre__icontains=mot)
+            title_chunks = (
+                ChunkDocument.objects
+                .select_related('document')
+                .filter(t_filter)[:10]
+            )
+            for c in title_chunks:
+                if c.id not in seen_ids:
+                    seen_ids.add(c.id)
+                    all_chunks.append((0.45, c))
 
         all_chunks.sort(key=lambda x: x[0], reverse=True)
         return [c for _, c in all_chunks[:8]]
@@ -184,12 +199,10 @@ class RAGService:
             if doc_titre not in docs_dict:
                 docs_dict[doc_titre] = []
             docs_dict[doc_titre].append(c.contenu)
-
         parties = []
         for titre, contenus in docs_dict.items():
             texte = "\n".join(contenus)
             parties.append(f"[{titre}]\n{texte}")
-
         return "\n\n".join(parties)
 
     def _construire_historique(self, conversation) -> list:
@@ -206,10 +219,8 @@ class RAGService:
     def _construire_messages(self, question: str, conversation) -> list:
         historique = self._construire_historique(conversation)
         messages_api = [{"role": "system", "content": SYSTEM_PROMPT}]
-
         if historique:
             messages_api += historique
-
         if self._est_conversationnel(question) or self._est_hors_contexte(question):
             messages_api.append({"role": "user", "content": question})
             return messages_api
@@ -226,7 +237,6 @@ QUESTION : {question}
 
 Analyse ces textes et réponds clairement en citant les articles précis."""
         else:
-            # Log échec RAG
             try:
                 LogEchecRAG.objects.create(
                     question=question,
@@ -235,7 +245,6 @@ Analyse ces textes et réponds clairement en citant les articles précis."""
                 )
             except Exception:
                 pass
-
             user_content = f"""{question}
 
 [Aucun texte de loi trouvé. Réponds depuis tes connaissances générales du droit burkinabè en étant honnête sur cette limite.]"""
@@ -302,3 +311,4 @@ Analyse ces textes et réponds clairement en citant les articles précis."""
             conversation.save()
 
         yield f"data: {json.dumps({'done': True, 'conversation_id': conversation.id})}\n\n"
+        
