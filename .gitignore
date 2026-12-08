@@ -6,3 +6,7 @@
 # Python
 __pycache__/
 *.pyc
+
+# Hébergement
+staticfiles/
+modele_onnx/

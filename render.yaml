@@ -1,0 +1,48 @@
+# Blueprint Render : https://render.com/docs/blueprint-spec
+# FasoX IA (API Django). Le site web Flutter est servi par GitHub Pages.
+services:
+  - type: web
+    name: fasox-ia-api
+    runtime: python
+    plan: free
+    region: frankfurt
+    branch: master
+    buildCommand: bash build.sh
+    # 1 worker (le modèle ONNX est chargé une fois) ; threads pour le streaming SSE.
+    startCommand: >-
+      gunicorn config.wsgi:application
+      --bind 0.0.0.0:$PORT
+      --workers 1 --threads 4 --worker-class gthread
+      --timeout 180 --max-requests 300 --max-requests-jitter 30
+    healthCheckPath: /healthz/
+    autoDeployTrigger: commit
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.3
+      - key: DEBUG
+        value: "False"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ALLOWED_HOSTS
+        value: localhost
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://develvis54.github.io
+      - key: EMBEDDING_BACKEND
+        value: onnx
+      - key: EMBEDDING_MODEL_DIR
+        value: modele_onnx
+      # Base : Postgres gratuit de Render (relié automatiquement, sans mot de passe à copier).
+      # ATTENTION : il expire au bout de 30 jours. Passer sur Neon : voir DEPLOIEMENT.md.
+      - key: DATABASE_URL
+        fromDatabase:
+          name: fasox-ia-db
+          property: connectionString
+      # GROQ_API_KEY : à ajouter à la main dans Environment (clé personnelle d'Elvis).
+
+databases:
+  - name: fasox-ia-db
+    plan: free
+    region: frankfurt
+    databaseName: fasox_ia
+    user: fasox
+    postgresMajorVersion: "16"

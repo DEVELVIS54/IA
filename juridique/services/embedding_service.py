@@ -15,12 +15,18 @@ def get_model():
     if _model is None:
         with _model_lock:
             if _model is None:
-                from sentence_transformers import SentenceTransformer
                 print("Chargement du modele d'embedding...")
-                _model = SentenceTransformer(
-                    'paraphrase-multilingual-mpnet-base-v2',
-                    device='cpu'
-                )
+                if os.environ.get('EMBEDDING_BACKEND') == 'onnx':
+                    # Hébergement gratuit (512 Mo) : même modèle en ONNX allégé
+                    from .onnx_encoder import OnnxSentenceEncoder
+                    _model = OnnxSentenceEncoder(
+                        os.environ.get('EMBEDDING_MODEL_DIR', 'modele_onnx'))
+                else:
+                    from sentence_transformers import SentenceTransformer
+                    _model = SentenceTransformer(
+                        'paraphrase-multilingual-mpnet-base-v2',
+                        device='cpu'
+                    )
                 # Warm-up
                 _model.encode("test", normalize_embeddings=True)
                 print("Modele charge !")

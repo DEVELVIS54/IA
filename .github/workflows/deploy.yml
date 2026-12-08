@@ -1,8 +1,9 @@
 name: Deploy FasoX IA
 
+# Désactivé au push : le VPS 167.233.56.193 ne répond plus (déc. 2026) et l'API est
+# hébergée sur Render (render.yaml). Lancement manuel possible depuis l'onglet Actions.
 on:
-  push:
-    branches: [ master ]
+  workflow_dispatch:
 
 jobs:
   deploy:

@@ -123,7 +123,7 @@ class AskStreamView(APIView):
         response = StreamingHttpResponse(generer(), content_type='text/event-stream; charset=utf-8')
         response['Cache-Control'] = 'no-cache, no-store, must-revalidate'
         response['X-Accel-Buffering'] = 'no'
-        response['Connection'] = 'keep-alive'
+        # Pas d'en-tête "Connection" : WSGI interdit les en-têtes hop-by-hop (500).
         return response
 
 
