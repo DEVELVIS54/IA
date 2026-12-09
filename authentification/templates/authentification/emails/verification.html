@@ -1,0 +1,7 @@
+{% extends "authentification/emails/base.html" %}
+{% block contenu %}
+<p style="margin:0 0 14px;font-size:20px;font-weight:bold">Confirmez votre adresse email</p>
+<p style="margin:0 0 22px">Bienvenue sur FasoX IA. Cliquez sur le bouton pour activer votre compte.</p>
+<p style="margin:0 0 22px"><a href="{{ lien }}" style="display:inline-block;background:#0A0A0A;color:#FCD116;text-decoration:none;font-weight:bold;padding:14px 22px;border-radius:12px">Activer mon compte</a></p>
+<p style="margin:0;font-size:13px;color:#6b6b6b">Le lien est valable 3 jours. S'il ne fonctionne pas, copiez cette adresse dans votre navigateur :<br><span style="word-break:break-all">{{ lien }}</span></p>
+{% endblock %}

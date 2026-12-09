@@ -1,0 +1,7 @@
+{% extends "authentification/emails/base.html" %}
+{% block contenu %}
+<p style="margin:0 0 14px;font-size:20px;font-weight:bold">Réinitialiser votre mot de passe</p>
+<p style="margin:0 0 22px">Vous avez demandé un nouveau mot de passe. Cliquez sur le bouton pour le choisir.</p>
+<p style="margin:0 0 22px"><a href="{{ lien }}" style="display:inline-block;background:#0A0A0A;color:#FCD116;text-decoration:none;font-weight:bold;padding:14px 22px;border-radius:12px">Choisir un nouveau mot de passe</a></p>
+<p style="margin:0;font-size:13px;color:#6b6b6b">Le lien est valable 1 heure et ne sert qu'une fois. Si vous n'avez rien demandé, ignorez cet email : votre mot de passe actuel reste valable.<br><span style="word-break:break-all">{{ lien }}</span></p>
+{% endblock %}

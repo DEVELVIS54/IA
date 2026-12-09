@@ -1,0 +1,6 @@
+{% autoescape off %}Bienvenue sur FasoX IA.
+
+Pour activer votre compte, ouvrez ce lien (valable 3 jours) :
+{{ lien }}
+
+Si vous n'avez pas créé de compte, ignorez cet email.{% endautoescape %}

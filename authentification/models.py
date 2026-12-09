@@ -12,6 +12,9 @@ class User(AbstractUser):
     REQUIRED_FIELDS = ['username']
 
     email = models.EmailField(unique=True)
+    # Passe à True quand l'utilisateur clique sur le lien reçu par email
+    # (ou réinitialise son mot de passe, ce qui prouve aussi qu'il possède l'adresse).
+    email_verifie = models.BooleanField(default=False)
 
     def __str__(self):
         return self.email

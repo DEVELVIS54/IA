@@ -198,3 +198,16 @@ else:
     }
     # django-ratelimit préfère Redis/Memcached ; le cache en base convient pour une démo.
     SILENCED_SYSTEM_CHECKS = ['django_ratelimit.E003', 'django_ratelimit.W001']
+
+# ── EMAILS (vérification d'adresse, mot de passe oublié) ─────────────────────
+# En ligne : API HTTP de Brevo (le SMTP sortant est bloqué sur les services gratuits de Render).
+# Sans BREVO_API_KEY : les emails s'affichent dans la console (développement).
+BREVO_API_KEY = config('BREVO_API_KEY', default='')
+DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='no-reply@fasox.local')
+EMAIL_FROM_NAME = config('EMAIL_FROM_NAME', default='FasoX IA')
+EMAIL_BACKEND = ('authentification.brevo.BrevoBackend' if BREVO_API_KEY
+                 else 'django.core.mail.backends.console.EmailBackend')
+# Lien « Ouvrir FasoX IA » des emails et des pages de confirmation.
+FRONTEND_URL = config('FRONTEND_URL', default='https://develvis54.github.io/fasox-ia-web/')
+# Durée de validité du lien de vérification (le lien de réinitialisation est limité à 1 h).
+PASSWORD_RESET_TIMEOUT = 60 * 60 * 24 * 3

@@ -1,4 +1,4 @@
-from rest_framework import serializers
+from rest_framework import exceptions, serializers
 from django.contrib.auth import get_user_model
 
 User = get_user_model()
@@ -26,7 +26,7 @@ class InscriptionSerializer(serializers.ModelSerializer):
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ['id', 'email', 'created_at']
+        fields = ['id', 'email', 'created_at', 'email_verifie']
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
@@ -51,6 +51,14 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
 
         if not user.is_active:
             raise serializers.ValidationError("Compte inactif.")
+
+        # Email pas encore confirmé : réponse 403 avec un code que les applis reconnaissent
+        # pour proposer « Renvoyer l'email ».
+        if not user.email_verifie:
+            raise exceptions.PermissionDenied({
+                'code': 'email_non_verifie',
+                'detail': "Confirmez d'abord votre adresse email : ouvrez le lien que nous vous avons envoyé.",
+            })
 
         refresh = self.get_token(user)
         return {

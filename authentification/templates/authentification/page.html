@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ titre }} · FasoX IA</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#1C1C1C;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:20px}
+.carte{width:100%;max-width:420px;background:#262626;border-radius:20px;padding:32px}
+.marque{font-weight:800;font-size:20px;margin-bottom:24px}.marque span{color:#FCD116}
+h1{font-size:22px;margin:0 0 10px}p{color:#ffffffb3;line-height:1.55;margin:0 0 20px}
+label{display:block;font-size:14px;margin:14px 0 6px;color:#ffffffcc}
+input{width:100%;padding:13px 14px;border-radius:12px;border:1.5px solid transparent;background:#1C1C1C;color:#fff;font-size:16px}
+input:focus{outline:none;border-color:#FCD116}
+.btn{display:block;width:100%;margin-top:22px;padding:14px;border:0;border-radius:12px;background:#FCD116;color:#0A0A0A;font-weight:700;font-size:16px;text-align:center;text-decoration:none;cursor:pointer}
+.erreur{background:#EF2B2D22;color:#ff8a8b;border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:6px}
+.ok{color:#5BD08A}
+</style></head>
+<body><main class="carte">
+<div class="marque">Faso<span>X IA</span></div>
+<h1 class="{% if succes %}ok{% endif %}">{{ titre }}</h1>
+<p>{{ message }}</p>
+{% if formulaire %}
+<form method="post">{% csrf_token %}
+  {% for e in erreurs %}<div class="erreur">{{ e }}</div>{% endfor %}
+  <label for="p1">Nouveau mot de passe</label>
+  <input id="p1" name="nouveau" type="password" minlength="8" required autocomplete="new-password">
+  <label for="p2">Confirmer le mot de passe</label>
+  <input id="p2" name="confirmation" type="password" minlength="8" required autocomplete="new-password">
+  <button class="btn" type="submit">Enregistrer le mot de passe</button>
+</form>
+{% else %}
+<a class="btn" href="{{ app_url }}">Ouvrir FasoX IA</a>
+{% endif %}
+</main></body></html>
