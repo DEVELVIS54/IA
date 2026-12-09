@@ -1,0 +1,6 @@
+{% autoescape off %}Vous avez demandé un nouveau mot de passe pour FasoX IA.
+
+Ouvrez ce lien pour le choisir (valable 1 heure, une seule fois) :
+{{ lien }}
+
+Si vous n'avez rien demandé, ignorez cet email : votre mot de passe actuel reste valable.{% endautoescape %}

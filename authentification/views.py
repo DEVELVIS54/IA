@@ -1,67 +1,168 @@
-from rest_framework import status
-from rest_framework.views import APIView
-from rest_framework.response import Response
-from rest_framework.permissions import AllowAny, IsAuthenticated
-from rest_framework_simplejwt.tokens import RefreshToken
-from rest_framework.throttling import AnonRateThrottle
-from rest_framework_simplejwt.views import TokenObtainPairView
+from django.conf import settings
 from django.contrib.auth import get_user_model
-from .serializers import InscriptionSerializer, UserSerializer
-from .serializers import CustomTokenObtainPairSerializer
-from .serializers import InscriptionSerializer, UserSerializer, ChangePasswordSerializer
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.shortcuts import render
+from django.utils.encoding import force_str
+from django.utils.http import urlsafe_base64_decode
+from django.views.decorators.csrf import csrf_protect
+from rest_framework import status
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
-from rest_framework.throttling import AnonRateThrottle
+from rest_framework.views import APIView
+from rest_framework_simplejwt.views import TokenObtainPairView
+
+from .emails import envoyer_reinitialisation, envoyer_verification
+from .serializers import (ChangePasswordSerializer, CustomTokenObtainPairSerializer,
+                          InscriptionSerializer, UserSerializer)
+from .tokens import reset_token, verification_token
+
 User = get_user_model()
+
+# Réponse identique que l'adresse existe ou non : on ne révèle pas quels emails ont un compte.
+MSG_ENVOI_GENERIQUE = "Si un compte existe avec cette adresse, un email vient d'être envoyé."
+
 
 class InscriptionRateThrottle(AnonRateThrottle):
     rate = '5/hour'
 
+
+class EmailRateThrottle(AnonRateThrottle):
+    scope = 'email'
+    rate = '5/hour'
+
+
+class LoginRateThrottle(AnonRateThrottle):
+    scope = 'login'
+
+
 class InscriptionView(APIView):
+    """Crée le compte (email non vérifié) et envoie le lien d'activation. Pas de jeton : il faut d'abord confirmer l'email."""
     permission_classes = [AllowAny]
     throttle_classes = [InscriptionRateThrottle]
 
     def post(self, request):
         serializer = InscriptionSerializer(data=request.data)
-        if serializer.is_valid():
-            user = serializer.save()
-            refresh = RefreshToken.for_user(user)
-            return Response({
-                'access': str(refresh.access_token),
-                'refresh': str(refresh),
-                'user': UserSerializer(user).data
-            }, status=status.HTTP_201_CREATED)
-        return Response(
-            serializer.errors,
-            status=status.HTTP_400_BAD_REQUEST
-        )
-class LoginRateThrottle(AnonRateThrottle):
-    scope = 'login'
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        user = serializer.save()
+        envoi_ok = envoyer_verification(request, user)
+        return Response({
+            'message': "Compte créé. Ouvrez l'email que nous venons d'envoyer pour l'activer.",
+            'email': user.email,
+            'email_envoye': envoi_ok,
+            'verification_requise': True,
+        }, status=status.HTTP_201_CREATED)
+
+
+class RenvoyerVerificationView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [EmailRateThrottle]
+
+    def post(self, request):
+        email = (request.data.get('email') or '').strip()
+        user = User.objects.filter(email__iexact=email, is_active=True, email_verifie=False).first()
+        if user:
+            envoyer_verification(request, user)
+        return Response({'message': MSG_ENVOI_GENERIQUE})
+
+
+class MotDePasseOublieView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [EmailRateThrottle]
+
+    def post(self, request):
+        email = (request.data.get('email') or '').strip()
+        user = User.objects.filter(email__iexact=email, is_active=True).first()
+        if user:
+            envoyer_reinitialisation(request, user)
+        return Response({'message': MSG_ENVOI_GENERIQUE})
+
+
+def _utilisateur(uidb64):
+    try:
+        return User.objects.get(pk=force_str(urlsafe_base64_decode(uidb64 or '')))
+    except (TypeError, ValueError, OverflowError, User.DoesNotExist):
+        return None
+
+
+def _page(request, titre, message, succes=False, formulaire=False, erreurs=None, code=200):
+    return render(request, 'authentification/page.html', {
+        'titre': titre, 'message': message, 'succes': succes, 'formulaire': formulaire,
+        'erreurs': erreurs or [], 'app_url': settings.FRONTEND_URL,
+    }, status=code)
+
+
+def verifier_email(request):
+    """Page ouverte depuis le lien de l'email : active le compte."""
+    user = _utilisateur(request.GET.get('uid'))
+    token = request.GET.get('token', '')
+    if user and user.email_verifie:
+        return _page(request, 'Email déjà confirmé', 'Votre compte est actif. Vous pouvez vous connecter.', succes=True)
+    if not user or not verification_token.check_token(user, token):
+        return _page(request, 'Lien invalide ou expiré',
+                     "Ce lien ne fonctionne plus. Dans l'application, essayez de vous connecter puis choisissez « Renvoyer l'email ».",
+                     code=400)
+    user.email_verifie = True
+    user.save(update_fields=['email_verifie'])
+    return _page(request, 'Email confirmé', 'Votre compte est activé. Vous pouvez maintenant vous connecter à FasoX IA.', succes=True)
+
+
+@csrf_protect
+def reinitialiser_mot_de_passe(request):
+    """Formulaire ouvert depuis le lien de l'email : choisit un nouveau mot de passe."""
+    user = _utilisateur(request.GET.get('uid'))
+    token = request.GET.get('token', '')
+    if not user or not user.is_active or not reset_token.check_token(user, token):
+        return _page(request, 'Lien invalide ou expiré',
+                     "Ce lien a expiré (1 heure) ou a déjà servi. Refaites une demande depuis « Mot de passe oublié ».",
+                     code=400)
+    if request.method != 'POST':
+        return _page(request, 'Nouveau mot de passe', 'Choisissez un mot de passe d\'au moins 8 caractères.', formulaire=True)
+
+    nouveau = request.POST.get('nouveau', '')
+    erreurs = []
+    if nouveau != request.POST.get('confirmation', ''):
+        erreurs.append('Les deux mots de passe ne correspondent pas.')
+    elif len(nouveau) < 8:
+        erreurs.append('Le mot de passe doit contenir au moins 8 caractères.')
+    else:
+        try:
+            validate_password(nouveau, user)
+        except DjangoValidationError as e:
+            erreurs.extend(e.messages)
+    if erreurs:
+        return _page(request, 'Nouveau mot de passe', 'Choisissez un mot de passe d\'au moins 8 caractères.',
+                     formulaire=True, erreurs=erreurs, code=400)
+
+    user.set_password(nouveau)
+    user.email_verifie = True  # recevoir le lien prouve que l'adresse lui appartient
+    user.save(update_fields=['password', 'email_verifie'])
+    return _page(request, 'Mot de passe modifié', 'Vous pouvez vous connecter avec votre nouveau mot de passe.', succes=True)
 
 
 class CustomTokenObtainPairView(TokenObtainPairView):
     throttle_classes = [LoginRateThrottle]
     serializer_class = CustomTokenObtainPairSerializer
 
+
 class MeView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
         return Response(UserSerializer(request.user).data)
-  
-  
-  
+
+
 class ChangePasswordView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        serializer = ChangePasswordSerializer(
-            data=request.data, context={'request': request}
-        )
+        serializer = ChangePasswordSerializer(data=request.data, context={'request': request})
         if serializer.is_valid():
             request.user.set_password(serializer.validated_data['new_password'])
             request.user.save()
             return Response({'message': 'Mot de passe modifié.'})
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-    
-class LoginRateThrottle(AnonRateThrottle):
-    scope = 'login'
