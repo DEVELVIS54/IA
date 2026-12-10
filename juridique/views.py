@@ -1,5 +1,6 @@
 # juridique/views.py
 import json
+import logging
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status, generics
@@ -9,6 +10,8 @@ from django.utils.decorators import method_decorator
 from django.http import StreamingHttpResponse
 from .models import Conversation, Message, FeedbackMessage, LogEchecRAG
 from .services.rag_service import RAGService
+
+logger = logging.getLogger(__name__)
 
 
 class ConversationListView(generics.ListAPIView):
@@ -85,10 +88,14 @@ class AskQuestionView(APIView):
                 'conversation_id': conversation.id,
                 'titre_conversation': conversation.titre
             })
-        except Exception as e:
-            import traceback
-            traceback.print_exc()
-            return Response({'erreur': f'Erreur IA : {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        except Exception:
+            # On journalise l'erreur réelle côté serveur, mais on ne révèle
+            # jamais les détails techniques (clés, SDK...) au client.
+            logger.exception('Erreur IA (ask)')
+            return Response(
+                {'erreur': "Le service est momentanément indisponible. Réessayez dans un instant."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
 
 
 class AskStreamView(APIView):
@@ -115,10 +122,10 @@ class AskStreamView(APIView):
                 rag = RAGService()
                 for chunk in rag.repondre_stream(question, conversation):
                     yield chunk
-            except Exception as e:
-                import traceback
-                traceback.print_exc()
-                yield f"data: {json.dumps({'erreur': str(e)})}\n\n"
+            except Exception:
+                logger.exception('Erreur IA (stream)')
+                msg = "Le service est momentanément indisponible. Réessayez dans un instant."
+                yield f"data: {json.dumps({'erreur': msg})}\n\n"
 
         response = StreamingHttpResponse(generer(), content_type='text/event-stream; charset=utf-8')
         response['Cache-Control'] = 'no-cache, no-store, must-revalidate'

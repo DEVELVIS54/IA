@@ -1,4 +1,5 @@
 # documents/views.py
+import logging
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status, generics
@@ -12,6 +13,8 @@ from .models import DocumentUtilisateur
 from .serializers import DocumentUploadSerializer, DocumentSerializer
 from juridique.models import Conversation, Message
 from juridique.services.rag_service import RAGService
+
+logger = logging.getLogger(__name__)
 
 ANALYSE_PROMPT = """Tu es FasoX IA, expert juridique burkinabè de haut niveau.
 
@@ -171,11 +174,13 @@ class DocumentUploadView(APIView):
             document.save()
             return Response({'erreur': str(e)}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
 
-        except Exception as e:
+        except Exception:
+            # Détails techniques journalisés côté serveur, jamais renvoyés au client.
+            logger.exception('Erreur analyse document')
             document.statut = 'erreur'
             document.save()
             return Response(
-                {'erreur': f'Erreur lors de l\'analyse : {str(e)}'},
+                {'erreur': "L'analyse a échoué. Réessayez dans un instant."},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
