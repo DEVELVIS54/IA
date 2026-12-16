@@ -42,9 +42,22 @@ class Command(BaseCommand):
 
             self.stdout.write(f"Indexation : {titre}")
             try:
-                n = service.indexer_document(doc)
-                total += n
-                self.stdout.write(self.style.SUCCESS(f"  {n} passages indexés"))
+                texte = service.extraire_texte_pdf(str(chemin))
+                if not texte.strip():
+                    self.stdout.write(self.style.WARNING(f"  PDF sans texte"))
+                    continue
+                chunks = service.decouper_en_chunks(texte)
+                embeddings = service.generer_embeddings_batch(chunks)
+                ChunkDocument.objects.filter(document=doc).delete()
+                ChunkDocument.objects.bulk_create([
+                    ChunkDocument(document=doc, contenu=chunks[i],
+                                  embedding=embeddings[i], numero_page=i)
+                    for i in range(len(chunks))
+                ], batch_size=100)
+                doc.indexe = True
+                doc.save()
+                total += len(chunks)
+                self.stdout.write(self.style.SUCCESS(f"  {len(chunks)} passages indexés"))
             except Exception as e:
                 self.stdout.write(self.style.ERROR(f"  Erreur : {e}"))
 
