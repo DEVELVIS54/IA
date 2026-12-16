@@ -14,6 +14,8 @@ DOCS = [
     ('documents_juridiques/Burkina-Faso-Code-personnes-famille-2025.pdf', 'Code des Personnes et de la Famille 2025', 'code_famille'),
     ('documents_juridiques/CODE-GENERAL-DES-IMPOTS-2021.pdf', 'Code Général des Impôts 2021', 'ohada'),
     ('documents_juridiques/22-08-2021-C7-Loi_28-2008AN_du_13_mai_2008_portant_code_du_travail__XL9uNhB.pdf', 'Code du Travail du Burkina Faso', 'code_travail'),
+    ('documents_juridiques/Constitution_Burkina_Faso.pdf', 'Constitution du Burkina Faso', 'constitution'),
+    ('documents_juridiques/Code_du_Travail_2008.pdf', 'Code du Travail 2008', 'code_travail'),
 ]
 
 service = EmbeddingService()

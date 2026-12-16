@@ -27,3 +27,4 @@ PY
 python manage.py migrate --noinput
 python manage.py createcachetable
 python manage.py charger_corpus
+python manage.py indexer_nouveaux
