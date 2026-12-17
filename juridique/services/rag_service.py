@@ -84,7 +84,7 @@ class RAGService:
             api_key=settings.GROQ_API_KEY,
             base_url="https://api.groq.com/openai/v1"
         )
-        self.model = "llama-3.3-70b-versatile"
+        self.model = settings.GROQ_MODEL
 
     def _est_hors_contexte(self, question: str) -> bool:
         q = question.lower()
@@ -106,7 +106,7 @@ class RAGService:
             if cached:
                 return cached
             response = self.client.chat.completions.create(
-                model="llama-3.3-70b-versatile",
+                model=self.model,
                 messages=[{"role": "user", "content": QUERY_EXPANSION_PROMPT.format(question=question)}],
                 max_tokens=200,
                 temperature=0.3,
