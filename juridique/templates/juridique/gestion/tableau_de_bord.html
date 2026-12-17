@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Administration · FasoX IA</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#1C1C1C;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.5}
+header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:20px 28px;background:#262626;border-bottom:1px solid #333}
+.marque{font-weight:800;font-size:20px}.marque span{color:#FCD116}
+header nav a{color:#ffffffb3;text-decoration:none;margin-left:18px;font-size:14px}
+header nav a:hover{color:#FCD116}
+main{padding:28px;max-width:1200px;margin:0 auto}
+h1{font-size:22px;margin:0 0 6px}
+h2{font-size:17px;margin:34px 0 12px;color:#FCD116}
+p.sous{color:#ffffff99;margin:0 0 20px;font-size:14px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
+.carte{background:#262626;border-radius:16px;padding:18px}
+.carte .valeur{font-size:26px;font-weight:800}
+.carte .label{color:#ffffffa6;font-size:13px}
+.carte .detail{color:#ffffff73;font-size:12px;margin-top:4px}
+.table-wrap{overflow-x:auto;background:#262626;border-radius:16px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:11px 14px;border-bottom:1px solid #333;vertical-align:top}
+th{color:#ffffff99;font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+tr:last-child td{border-bottom:0}
+.badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600}
+.ok{background:#5BD08A22;color:#5BD08A}
+.non{background:#ffffff14;color:#ffffff99}
+.btn{display:inline-block;padding:7px 14px;border:0;border-radius:10px;background:#FCD116;color:#0A0A0A;font-weight:700;font-size:13px;cursor:pointer}
+.btn:hover{filter:brightness(1.08)}
+.msg{padding:12px 16px;border-radius:12px;margin:0 0 16px;font-size:14px}
+.msg.success{background:#5BD08A22;color:#5BD08A}
+.msg.error{background:#EF2B2D22;color:#ff8a8b}
+.vide{padding:22px;color:#ffffff73;text-align:center}
+.extrait{max-width:520px;color:#ffffffcc}
+.muted{color:#ffffff73}
+</style>
+</head>
+<body>
+<header>
+  <div class="marque">Faso<span>X IA</span> · Administration</div>
+  <nav>
+    <a href="{% url 'gestion-ia' %}">Tableau de bord</a>
+    <a href="/admin/">Django admin</a>
+  </nav>
+</header>
+
+<main>
+  {% if messages %}
+    {% for message in messages %}
+      <div class="msg {{ message.tags }}">{{ message }}</div>
+    {% endfor %}
+  {% endif %}
+
+  <h1>Tableau de bord</h1>
+  <p class="sous">Vue d'ensemble de l'utilisation de l'assistant juridique.</p>
+
+  <div class="stats">
+    <div class="carte">
+      <div class="valeur">{{ stats.utilisateurs }}</div>
+      <div class="label">Utilisateurs</div>
+      <div class="detail">{{ stats.utilisateurs_verifies }} avec email vérifié</div>
+    </div>
+    <div class="carte">
+      <div class="valeur">{{ stats.conversations }}</div>
+      <div class="label">Conversations</div>
+      <div class="detail">{{ stats.messages }} messages</div>
+    </div>
+    <div class="carte">
+      <div class="valeur">{{ stats.feedbacks_positifs }} / {{ stats.feedbacks_negatifs }}</div>
+      <div class="label">Feedbacks 👍 / 👎</div>
+    </div>
+    <div class="carte">
+      <div class="valeur">{{ stats.echecs }}</div>
+      <div class="label">Questions sans bonne réponse</div>
+    </div>
+    <div class="carte">
+      <div class="valeur">{{ stats.documents_indexes }} / {{ stats.documents }}</div>
+      <div class="label">Documents indexés</div>
+      <div class="detail">{{ stats.chunks }} passages en base</div>
+    </div>
+  </div>
+
+  <h2>Documents juridiques</h2>
+  <p class="sous">Ajout des fichiers PDF dans le <a href="/admin/juridique/documentjuridique/add/" style="color:#FCD116">Django admin</a>. Indexez ensuite chaque document pour qu'il soit utilisé par l'IA.</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Titre</th><th>Catégorie</th><th>Statut</th><th>Passages</th><th>Ajouté le</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for doc in documents %}
+        <tr>
+          <td>{{ doc.titre }}</td>
+          <td>{{ doc.get_categorie_display }}</td>
+          <td>
+            {% if doc.indexe %}<span class="badge ok">Indexé</span>{% else %}<span class="badge non">Non indexé</span>{% endif %}
+          </td>
+          <td>{{ doc.nb_chunks }}</td>
+          <td class="muted">{{ doc.created_at|date:"d/m/Y" }}</td>
+          <td>
+            <form method="post" action="{% url 'gestion-ia-indexer' doc.pk %}">
+              {% csrf_token %}
+              <button class="btn" type="submit">{% if doc.indexe %}Réindexer{% else %}Indexer{% endif %}</button>
+            </form>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" class="vide">Aucun document pour le moment.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Questions sans bonne réponse (récentes)</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Question</th><th>Score max</th><th>Utilisateur</th><th>Date</th></tr>
+      </thead>
+      <tbody>
+        {% for echec in echecs %}
+        <tr>
+          <td class="extrait">{{ echec.question }}</td>
+          <td>{{ echec.score_max|floatformat:2 }}</td>
+          <td class="muted">{{ echec.utilisateur.email }}</td>
+          <td class="muted">{{ echec.created_at|date:"d/m/Y H:i" }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="4" class="vide">Aucune question sans réponse enregistrée.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Réponses mal notées (récentes)</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Réponse de l'IA</th><th>Commentaire</th><th>Utilisateur</th><th>Date</th></tr>
+      </thead>
+      <tbody>
+        {% for feedback in feedbacks_negatifs %}
+        <tr>
+          <td class="extrait">{{ feedback.message.contenu|truncatechars:280 }}</td>
+          <td>{{ feedback.commentaire|default:"—" }}</td>
+          <td class="muted">{{ feedback.utilisateur.email }}</td>
+          <td class="muted">{{ feedback.created_at|date:"d/m/Y H:i" }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="4" class="vide">Aucun feedback négatif.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</main>
+</body>
+</html>

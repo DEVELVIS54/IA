@@ -13,6 +13,7 @@ def healthz(request):
 urlpatterns = [
     path('healthz/', healthz),
     path('admin/', admin.site.urls),
+    path('gestion/', include('juridique.gestion_urls')),
     path('api/auth/', include('authentification.urls')),    
     path('api/', include('juridique.urls')),
      path('api/documents/', include('documents.urls')),
