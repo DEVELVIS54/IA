@@ -11,7 +11,7 @@ header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-betw
 .marque{font-weight:800;font-size:20px}.marque span{color:#FCD116}
 header nav a{color:#ffffffb3;text-decoration:none;margin-left:18px;font-size:14px}
 header nav a:hover{color:#FCD116}
-main{padding:28px;max-width:1200px;margin:0 auto}
+main{padding:28px;max-width:1280px;margin:0 auto}
 h1{font-size:22px;margin:0 0 6px}
 h2{font-size:17px;margin:34px 0 12px;color:#FCD116}
 p.sous{color:#ffffff99;margin:0 0 20px;font-size:14px}
@@ -28,14 +28,18 @@ tr:last-child td{border-bottom:0}
 .badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600}
 .ok{background:#5BD08A22;color:#5BD08A}
 .non{background:#ffffff14;color:#ffffff99}
+.danger{background:#EF2B2D22;color:#ff8a8b}
 .btn{display:inline-block;padding:7px 14px;border:0;border-radius:10px;background:#FCD116;color:#0A0A0A;font-weight:700;font-size:13px;cursor:pointer}
 .btn:hover{filter:brightness(1.08)}
+.btn.rouge{background:#EF2B2D;color:#fff}
+.btn:disabled{opacity:.4;cursor:not-allowed}
 .msg{padding:12px 16px;border-radius:12px;margin:0 0 16px;font-size:14px}
 .msg.success{background:#5BD08A22;color:#5BD08A}
 .msg.error{background:#EF2B2D22;color:#ff8a8b}
 .vide{padding:22px;color:#ffffff73;text-align:center}
-.extrait{max-width:520px;color:#ffffffcc}
+.extrait{max-width:420px;color:#ffffffcc}
 .muted{color:#ffffff73}
+form.inline{display:inline}
 </style>
 </head>
 <body>
@@ -55,8 +59,9 @@ tr:last-child td{border-bottom:0}
   {% endif %}
 
   <h1>Tableau de bord</h1>
-  <p class="sous">Vue d'ensemble de l'utilisation de l'assistant juridique.</p>
+  <p class="sous">Activité du site, gestion des comptes et du contenu. Les actions sensibles sont réservées aux superutilisateurs et tracées dans le journal.</p>
 
+  <h2>Activité</h2>
   <div class="stats">
     <div class="carte">
       <div class="valeur">{{ stats.utilisateurs }}</div>
@@ -64,9 +69,18 @@ tr:last-child td{border-bottom:0}
       <div class="detail">{{ stats.utilisateurs_verifies }} avec email vérifié</div>
     </div>
     <div class="carte">
-      <div class="valeur">{{ stats.conversations }}</div>
-      <div class="label">Conversations</div>
-      <div class="detail">{{ stats.messages }} messages</div>
+      <div class="valeur">{{ stats.nouveaux_comptes_7j }}</div>
+      <div class="label">Nouveaux comptes (7 j)</div>
+    </div>
+    <div class="carte">
+      <div class="valeur">{{ stats.connexions_7j }}</div>
+      <div class="label">Comptes connectés (7 j)</div>
+      <div class="detail">d'après la dernière connexion</div>
+    </div>
+    <div class="carte">
+      <div class="valeur">{{ stats.questions_7j }}</div>
+      <div class="label">Questions posées (7 j)</div>
+      <div class="detail">{{ stats.conversations }} conversations, {{ stats.messages }} messages</div>
     </div>
     <div class="carte">
       <div class="valeur">{{ stats.feedbacks_positifs }} / {{ stats.feedbacks_negatifs }}</div>
@@ -81,6 +95,71 @@ tr:last-child td{border-bottom:0}
       <div class="label">Documents indexés</div>
       <div class="detail">{{ stats.chunks }} passages en base</div>
     </div>
+  </div>
+
+  <h2>Utilisateurs (récents)</h2>
+  <p class="sous">Les conversations et les questions ne sont pas affichées ici : seuls les comptes et les compteurs le sont.</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Email</th><th>Inscrit le</th><th>Dernière connexion</th><th>Rôle</th><th>Statut</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for u in utilisateurs %}
+        <tr>
+          <td>{{ u.email }}</td>
+          <td class="muted">{{ u.date_joined|date:"d/m/Y H:i" }}</td>
+          <td class="muted">{{ u.last_login|date:"d/m/Y H:i"|default:"jamais" }}</td>
+          <td>
+            {% if u.is_superuser %}<span class="badge ok">Superutilisateur</span>{% elif u.is_staff %}<span class="badge ok">Staff</span>{% else %}<span class="badge non">Utilisateur</span>{% endif %}
+          </td>
+          <td>
+            {% if u.is_active %}<span class="badge ok">Actif</span>{% else %}<span class="badge danger">Désactivé</span>{% endif %}
+            {% if not u.email_verifie %}<span class="badge non">Email non vérifié</span>{% endif %}
+          </td>
+          <td>
+            {% if request.user.is_superuser and u.pk != request.user.pk %}
+            <form class="inline" method="post" action="{% url 'gestion-ia-basculer-utilisateur' u.pk %}">
+              {% csrf_token %}
+              <button class="btn {% if u.is_active %}rouge{% endif %}" type="submit">{% if u.is_active %}Désactiver{% else %}Réactiver{% endif %}</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" class="vide">Aucun utilisateur.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Conversations (récentes)</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Titre</th><th>Utilisateur</th><th>Messages</th><th>Mise à jour</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for c in conversations_recentes %}
+        <tr>
+          <td class="extrait">{{ c.titre|default:"(sans titre)" }}</td>
+          <td class="muted">{{ c.utilisateur.email }}</td>
+          <td>{{ c.nb_messages }}</td>
+          <td class="muted">{{ c.updated_at|date:"d/m/Y H:i" }}</td>
+          <td>
+            {% if request.user.is_superuser %}
+            <form class="inline" method="post" action="{% url 'gestion-ia-supprimer-conversation' c.pk %}" onsubmit="return confirm('Supprimer cette conversation et ses messages ? Action irréversible.');">
+              {% csrf_token %}
+              <button class="btn rouge" type="submit">Supprimer</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="vide">Aucune conversation.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
 
   <h2>Documents juridiques</h2>
@@ -101,10 +180,16 @@ tr:last-child td{border-bottom:0}
           <td>{{ doc.nb_chunks }}</td>
           <td class="muted">{{ doc.created_at|date:"d/m/Y" }}</td>
           <td>
-            <form method="post" action="{% url 'gestion-ia-indexer' doc.pk %}">
+            <form class="inline" method="post" action="{% url 'gestion-ia-indexer' doc.pk %}">
               {% csrf_token %}
               <button class="btn" type="submit">{% if doc.indexe %}Réindexer{% else %}Indexer{% endif %}</button>
             </form>
+            {% if request.user.is_superuser %}
+            <form class="inline" method="post" action="{% url 'gestion-ia-supprimer-document' doc.pk %}" onsubmit="return confirm('Supprimer ce document et tous ses passages ? Action irréversible.');">
+              {% csrf_token %}
+              <button class="btn rouge" type="submit">Supprimer</button>
+            </form>
+            {% endif %}
           </td>
         </tr>
         {% empty %}
@@ -151,6 +236,30 @@ tr:last-child td{border-bottom:0}
         </tr>
         {% empty %}
         <tr><td colspan="4" class="vide">Aucun feedback négatif.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Journal des actions d'administration</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Date</th><th>Administrateur</th><th>Action</th><th>Objet</th><th>Détail</th></tr>
+      </thead>
+      <tbody>
+        {% for entree in journal %}
+        <tr>
+          <td class="muted">{{ entree.action_time|date:"d/m/Y H:i" }}</td>
+          <td class="muted">{{ entree.user.email }}</td>
+          <td>
+            {% if entree.is_addition %}<span class="badge ok">Ajout</span>{% elif entree.is_change %}<span class="badge non">Modification</span>{% elif entree.is_deletion %}<span class="badge danger">Suppression</span>{% endif %}
+          </td>
+          <td>{{ entree.object_repr }} <span class="muted">({{ entree.content_type.model }})</span></td>
+          <td class="muted">{{ entree.get_change_message|default:"—" }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="vide">Aucune action enregistrée.</td></tr>
         {% endfor %}
       </tbody>
     </table>
