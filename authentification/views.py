@@ -18,7 +18,19 @@ from .serializers import (ChangePasswordSerializer, CustomTokenObtainPairSeriali
                           InscriptionSerializer, UserSerializer)
 from .tokens import reset_token, verification_token
 
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+
 User = get_user_model()
+
+
+def _revoquer_sessions(user):
+    """Invalide tous les jetons de rafraîchissement de l'utilisateur (après changement de mot de passe).
+
+    Sans cela, une session volée restait valable 30 jours malgré le changement de mot de passe.
+    """
+    for jeton in OutstandingToken.objects.filter(user=user):
+        BlacklistedToken.objects.get_or_create(token=jeton)
+
 
 # Réponse identique que l'adresse existe ou non : on ne révèle pas quels emails ont un compte.
 MSG_ENVOI_GENERIQUE = "Si un compte existe avec cette adresse, un email vient d'être envoyé."
@@ -141,6 +153,7 @@ def reinitialiser_mot_de_passe(request):
     user.set_password(nouveau)
     user.email_verifie = True  # recevoir le lien prouve que l'adresse lui appartient
     user.save(update_fields=['password', 'email_verifie'])
+    _revoquer_sessions(user)
     return _page(request, 'Mot de passe modifié', 'Vous pouvez vous connecter avec votre nouveau mot de passe.', succes=True)
 
 
@@ -164,5 +177,6 @@ class ChangePasswordView(APIView):
         if serializer.is_valid():
             request.user.set_password(serializer.validated_data['new_password'])
             request.user.save()
+            _revoquer_sessions(request.user)
             return Response({'message': 'Mot de passe modifié.'})
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)

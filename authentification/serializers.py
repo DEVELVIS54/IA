@@ -1,5 +1,7 @@
 from rest_framework import exceptions, serializers
 from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 
 User = get_user_model()
 
@@ -68,10 +70,18 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         
 class ChangePasswordSerializer(serializers.Serializer):
     old_password = serializers.CharField(required=True)
-    new_password = serializers.CharField(required=True, min_length=6)
+    new_password = serializers.CharField(required=True, min_length=8)
 
     def validate_old_password(self, value):
         user = self.context['request'].user
         if not user.check_password(value):
             raise serializers.ValidationError("Mot de passe actuel incorrect.")
+        return value
+
+    def validate_new_password(self, value):
+        # Mêmes règles que l'inscription et la réinitialisation (validateurs Django).
+        try:
+            validate_password(value, self.context['request'].user)
+        except DjangoValidationError as e:
+            raise serializers.ValidationError(list(e.messages))
         return value

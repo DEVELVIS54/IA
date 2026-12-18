@@ -1,24 +1,26 @@
-bash
-
-cat > /mnt/user-data/outputs/fasox_ia/security_test.py << 'PY'
 """
 FasoX IA — Tests de sécurité v2
-Usage : python security_test.py
+Usage (PowerShell) :
+    $env:FASOX_BASE_URL="http://127.0.0.1:8000/api"
+    $env:FASOX_EMAIL_1="..."; $env:FASOX_PASS_1="..."
+    $env:FASOX_EMAIL_2="..."; $env:FASOX_PASS_2="..."
+    python security.py
 
-IMPORTANT : Remplir les comptes de test existants ci-dessous
+Les identifiants ne sont JAMAIS écrits dans ce fichier : ils viennent des variables
+d'environnement ci-dessus. Utiliser uniquement des comptes de test, sur un serveur de test.
 """
+import os
 import requests
 import json
 import time
 
-BASE_URL = "http://192.168.11.100:8000/api"
+BASE_URL = os.environ.get("FASOX_BASE_URL", "http://127.0.0.1:8000/api")
 
-# ── Comptes existants dans ta base ──────────────────────────
-# Utilise 2 comptes différents déjà créés
-EMAIL_1  = "sebgoelvis842@gmail.com"   # ← ton compte
-PASS_1   = "REDACTED_PASSWORD"            # ← ton mot de passe
-EMAIL_2  = "test2@fasox.com"           # ← second compte test
-PASS_2   = "REDACTED_PASSWORD"           # ← mot de passe compte 2
+# ── Comptes de test (variables d'environnement) ─────────────
+EMAIL_1 = os.environ.get("FASOX_EMAIL_1", "")
+PASS_1 = os.environ.get("FASOX_PASS_1", "")
+EMAIL_2 = os.environ.get("FASOX_EMAIL_2", "")
+PASS_2 = os.environ.get("FASOX_PASS_2", "")
 # ────────────────────────────────────────────────────────────
 
 PASS_OK   = "✅"
@@ -279,7 +281,3 @@ if fail > 0:
             print(f"    {FAIL} {label}")
             if detail: print(f"       └─ {detail}")
 print()
-PY
-Sortie
-
-exit code 0

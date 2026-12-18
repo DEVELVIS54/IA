@@ -8,7 +8,8 @@ import os
 
 SECRET_KEY = config('SECRET_KEY')
 DEBUG = config('DEBUG', default=False, cast=bool)
-ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='*').split(',')
+# Pas de « * » par défaut : évite l'attaque par en-tête Host. En ligne, Render ajoute son hôte (ci-dessous).
+ALLOWED_HOSTS = [h.strip() for h in config('ALLOWED_HOSTS', default='localhost,127.0.0.1').split(',') if h.strip()]
 
 # Render fournit le nom d'hôte public du service : on l'autorise automatiquement.
 RENDER_EXTERNAL_HOSTNAME = os.environ.get('RENDER_EXTERNAL_HOSTNAME')
@@ -24,6 +25,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'rest_framework',
     'rest_framework_simplejwt',
+    'rest_framework_simplejwt.token_blacklist',
     'corsheaders',
     'pgvector.django',
     'authentification',
@@ -41,6 +43,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'config.middleware.EnTetesSecuriteMiddleware',
 ]
 
 ROOT_URLCONF = 'config.urls'
@@ -98,6 +101,9 @@ REST_FRAMEWORK = {
         'user': '200/hour',
         'login': '5/minute',
     },
+    # Render met l'application derrière un proxy : sans ceci, tous les visiteurs anonymes
+    # partagent la même adresse IP (le proxy) et se bloquent mutuellement.
+    'NUM_PROXIES': None if DEBUG else 1,
 }
 
 SIMPLE_JWT = {
@@ -120,6 +126,7 @@ CORS_ALLOWED_ORIGINS = config(
 X_FRAME_OPTIONS = 'DENY'
 SECURE_BROWSER_XSS_FILTER = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = 'strict-origin-when-cross-origin'
 
 if not config('DEBUG', default=False, cast=bool):
     SECURE_SSL_REDIRECT = True

@@ -97,6 +97,15 @@ class DocumentUploadView(APIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+        # L'extension ne prouve rien : on vérifie la signature réelle du fichier (%PDF-).
+        entete = fichier.read(5)
+        fichier.seek(0)
+        if entete != b'%PDF-':
+            return Response(
+                {'erreur': 'Ce fichier n\'est pas un PDF valide.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
         document = DocumentUtilisateur.objects.create(
             utilisateur=request.user,
             fichier=fichier,

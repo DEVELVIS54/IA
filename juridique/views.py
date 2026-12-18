@@ -13,6 +13,20 @@ from .services.rag_service import RAGService
 
 logger = logging.getLogger(__name__)
 
+# Bornes de saisie : une question trop longue coûte cher (tokens) et n'apporte rien.
+QUESTION_MAX = 2000
+COMMENTAIRE_MAX = 1000
+
+
+def _question_valide(question):
+    """Retourne (question nettoyée, erreur) : la question doit être une chaîne bornée."""
+    if not isinstance(question, str) or not question.strip():
+        return None, 'La question est obligatoire.'
+    question = question.strip()
+    if len(question) > QUESTION_MAX:
+        return None, f'La question ne doit pas dépasser {QUESTION_MAX} caractères.'
+    return question, None
+
 
 class ConversationListView(generics.ListAPIView):
     permission_classes = [IsAuthenticated]
@@ -66,11 +80,11 @@ class AskQuestionView(APIView):
 
     @method_decorator(ratelimit(key='user', rate='30/h', block=True))
     def post(self, request):
-        question = request.data.get('question')
+        question, erreur = _question_valide(request.data.get('question'))
         conversation_id = request.data.get('conversation_id')
 
-        if not question:
-            return Response({'erreur': 'La question est obligatoire.'}, status=status.HTTP_400_BAD_REQUEST)
+        if erreur:
+            return Response({'erreur': erreur}, status=status.HTTP_400_BAD_REQUEST)
 
         if conversation_id:
             try:
@@ -101,12 +115,14 @@ class AskQuestionView(APIView):
 class AskStreamView(APIView):
     permission_classes = [IsAuthenticated]
 
+    # Même limite que /ask/ : sans elle, le flux permettait de contourner le quota d'appels IA.
+    @method_decorator(ratelimit(key='user', rate='30/h', block=True))
     def post(self, request):
-        question = request.data.get('question')
+        question, erreur = _question_valide(request.data.get('question'))
         conversation_id = request.data.get('conversation_id')
 
-        if not question:
-            return Response({'erreur': 'La question est obligatoire.'}, status=status.HTTP_400_BAD_REQUEST)
+        if erreur:
+            return Response({'erreur': erreur}, status=status.HTTP_400_BAD_REQUEST)
 
         if conversation_id:
             try:
@@ -144,6 +160,11 @@ class FeedbackView(APIView):
 
         if vote not in ['positif', 'negatif']:
             return Response({'erreur': 'Vote invalide.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not isinstance(commentaire, str) or len(commentaire) > COMMENTAIRE_MAX:
+            return Response(
+                {'erreur': f'Le commentaire doit être un texte de {COMMENTAIRE_MAX} caractères au maximum.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         try:
             message = Message.objects.get(
