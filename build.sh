@@ -25,6 +25,7 @@ with connection.cursor() as c:
 print('Extension vector OK')
 PY
 python manage.py migrate --noinput
+python manage.py creer_admin
 python manage.py createcachetable
 python manage.py charger_corpus
 python manage.py indexer_nouveaux
