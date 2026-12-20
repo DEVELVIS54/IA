@@ -31,18 +31,7 @@ services:
         value: onnx
       - key: EMBEDDING_MODEL_DIR
         value: modele_onnx
-      # Base : Postgres gratuit de Render (relié automatiquement, sans mot de passe à copier).
-      # ATTENTION : il expire au bout de 30 jours. Passer sur Neon : voir DEPLOIEMENT.md.
+      # Base externe (Neon) : l'URL est saisie à la main dans Environment, jamais ici.
       - key: DATABASE_URL
-        fromDatabase:
-          name: fasox-ia-db
-          property: connectionString
+        sync: false
       # GROQ_API_KEY : à ajouter à la main dans Environment (clé personnelle d'Elvis).
-
-databases:
-  - name: fasox-ia-db
-    plan: free
-    region: frankfurt
-    databaseName: fasox_ia
-    user: fasox
-    postgresMajorVersion: "16"
