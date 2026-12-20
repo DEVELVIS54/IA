@@ -1,14 +1,15 @@
-<!DOCTYPE html>
+{% load static %}<!DOCTYPE html>
 <html lang="fr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Administration · FasoX IA</title>
+<link rel="icon" type="image/svg+xml" href="{% static 'juridique/logo.svg' %}">
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#1C1C1C;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.5}
 header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:20px 28px;background:#262626;border-bottom:1px solid #333}
-.marque{font-weight:800;font-size:20px}.marque span{color:#FCD116}
+.marque{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px}.marque span{color:#FCD116}
 header nav a{color:#ffffffb3;text-decoration:none;margin-left:18px;font-size:14px}
 header nav a:hover{color:#FCD116}
 main{padding:28px;max-width:1280px;margin:0 auto}
@@ -44,7 +45,7 @@ form.inline{display:inline}
 </head>
 <body>
 <header>
-  <div class="marque">Faso<span>X IA</span> · Administration</div>
+  <div class="marque"><img src="{% static 'juridique/logo.svg' %}" alt="" width="36" height="36"><div>Faso<span>X IA</span> · Administration</div></div>
   <nav>
     <a href="{% url 'gestion-ia' %}">Tableau de bord</a>
     <a href="/admin/">Django admin</a>

@@ -20,7 +20,13 @@ def _lien(request, nom_route, user, generateur):
 
 
 def _envoyer(user, sujet, gabarit, contexte):
-    contexte = {**contexte, 'app_url': settings.FRONTEND_URL}
+    contexte = {
+        **contexte,
+        'app_url': settings.FRONTEND_URL,
+        # PNG servi par GitHub Pages : toujours disponible, contrairement à l'API Render qui se met
+        # en veille, et le SVG n'est pas affiché par Gmail.
+        'logo_url': f"{settings.FRONTEND_URL.rstrip('/')}/icons/Icon-192.png",
+    }
     html = render_to_string(f'authentification/emails/{gabarit}.html', contexte)
     texte = render_to_string(f'authentification/emails/{gabarit}.txt', contexte)
     msg = EmailMultiAlternatives(sujet, texte, settings.DEFAULT_FROM_EMAIL, [user.email])
