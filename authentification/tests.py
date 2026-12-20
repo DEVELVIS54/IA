@@ -138,3 +138,38 @@ class MotDePasseOublieTests(TestCase):
         self.client.post(lien, {'nouveau': 'Nouveau!2026x', 'confirmation': 'Nouveau!2026x'})
         u.refresh_from_db()
         self.assertTrue(u.email_verifie)
+
+
+# Verrou anti-force brute PAR COMPTE (complète la limite par IP du throttle DRF).
+# On teste au niveau du sérialiseur pour isoler le verrou de la limite par IP.
+@override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}})
+class ForceBruteTests(TestCase):
+    def setUp(self):
+        from .serializers import CustomTokenObtainPairSerializer
+        cache.clear()
+        self.serializer = CustomTokenObtainPairSerializer()
+        self.user = User.objects.create_user(username='awa', email='awa@example.com',
+                                             password=MDP, email_verifie=True)
+
+    def tenter(self, mdp):
+        """Renvoie 'OK' si la connexion réussit, sinon le message d'erreur."""
+        from rest_framework import exceptions, serializers as drf
+        try:
+            self.serializer.validate({'email': 'awa@example.com', 'password': mdp})
+            return 'OK'
+        except (drf.ValidationError, exceptions.PermissionDenied) as e:
+            return str(e.detail)
+
+    def test_compte_bloque_apres_cinq_echecs(self):
+        for _ in range(5):
+            self.assertIn('incorrect', self.tenter('faux'))
+        # 6e essai : bloqué, même avec le BON mot de passe
+        self.assertIn('Trop de tentatives', self.tenter(MDP))
+
+    def test_un_succes_remet_le_compteur_a_zero(self):
+        for _ in range(4):
+            self.tenter('faux')
+        # Le bon mot de passe passe encore et efface le compteur…
+        self.assertEqual(self.tenter(MDP), 'OK')
+        # …donc un échec de plus ne bloque pas aussitôt.
+        self.assertIn('incorrect', self.tenter('faux'))
