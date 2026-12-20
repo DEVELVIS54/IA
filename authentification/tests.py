@@ -173,3 +173,29 @@ class ForceBruteTests(TestCase):
         self.assertEqual(self.tenter(MDP), 'OK')
         # …donc un échec de plus ne bloque pas aussitôt.
         self.assertIn('incorrect', self.tenter('faux'))
+
+
+# Même verrou PAR COMPTE sur le formulaire de connexion de l'administration Django.
+@override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}})
+class ForceBruteAdminTests(TestCase):
+    def setUp(self):
+        from django.contrib import admin
+        from .admin_login import AdminAuthenticationFormAvecVerrou
+        cache.clear()
+        self.Form = AdminAuthenticationFormAvecVerrou
+        # Le formulaire doit bien être branché sur l'admin (via apps.ready()).
+        self.assertIs(admin.site.login_form, AdminAuthenticationFormAvecVerrou)
+        self.admin = User.objects.create_superuser(username='chef@example.com',
+                                                   email='chef@example.com', password=MDP)
+
+    def tenter(self, mdp):
+        from django.test import RequestFactory
+        req = RequestFactory().post('/admin/login/')
+        form = self.Form(request=req, data={'username': 'chef@example.com', 'password': mdp})
+        return 'OK' if form.is_valid() else ' | '.join(form.non_field_errors())
+
+    def test_admin_bloque_apres_cinq_echecs(self):
+        for _ in range(5):
+            self.assertNotEqual(self.tenter('faux'), 'OK')
+        # 6e essai : bloqué, même avec le BON mot de passe
+        self.assertIn('Trop de tentatives', self.tenter(MDP))
