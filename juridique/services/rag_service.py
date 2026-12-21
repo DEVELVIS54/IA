@@ -141,8 +141,17 @@ class RAGService:
             pass
         return []
 
+    def _options_modele(self) -> dict:
+        """Effort de réflexion, seulement pour les modèles qui l'acceptent (gpt-oss)."""
+        effort = getattr(settings, 'GROQ_REASONING_EFFORT', '')
+        if effort and 'gpt-oss' in (self.model or ''):
+            return {'reasoning_effort': effort}
+        return {}
+
     def _chercher_contexte(self, question: str) -> list:
-        queries = [question] + self._expand_query(question)
+        queries = [question]
+        if getattr(settings, 'RAG_EXPANSION', False):
+            queries += self._expand_query(question)
         seen_ids = set()
         all_chunks = []
 
@@ -300,6 +309,7 @@ Analyse ces textes et réponds clairement à la question en citant les articles 
             max_tokens=2000,
             temperature=0.7,
             top_p=0.9,
+            **self._options_modele(),
         )
         reponse_text = response.choices[0].message.content
 
@@ -326,6 +336,7 @@ Analyse ces textes et réponds clairement à la question en citant les articles 
             temperature=0.7,
             top_p=0.9,
             stream=True,
+            **self._options_modele(),
         )
 
         for chunk in stream:

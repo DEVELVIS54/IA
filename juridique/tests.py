@@ -63,6 +63,29 @@ class SecuriteRAGTests(TestCase):
         # La balise fermante glissée par l'utilisateur est neutralisée : il n'en reste qu'une, la nôtre.
         self.assertEqual(contenu.count('</question>'), 1)
 
+    @override_settings(GROQ_MODEL='openai/gpt-oss-120b', GROQ_REASONING_EFFORT='low')
+    def test_reflexion_reduite_pour_gpt_oss(self):
+        self.create.return_value = _reponse('ok')
+        self._rag().repondre(QUESTION, Conversation.objects.create(utilisateur=self.a))
+        self.assertEqual(self.create.call_args.kwargs.get('reasoning_effort'), 'low')
+
+    @override_settings(GROQ_MODEL='llama-3.3-70b-versatile', GROQ_REASONING_EFFORT='low')
+    def test_pas_de_reflexion_pour_un_autre_modele(self):
+        # Un modèle qui ne connaît pas ce paramètre renverrait une erreur 400.
+        self.create.return_value = _reponse('ok')
+        self._rag().repondre(QUESTION, Conversation.objects.create(utilisateur=self.a))
+        self.assertNotIn('reasoning_effort', self.create.call_args.kwargs)
+
+    @override_settings(RAG_EXPANSION=False)
+    def test_pas_de_reformulation_par_defaut(self):
+        rag = RAGService()
+        rag._expand_query = mock.Mock(return_value=[])
+        rag._chercher_contexte(QUESTION)
+        rag._expand_query.assert_not_called()
+
+    def test_reveil_repond(self):
+        self.assertEqual(self.client.get('/reveil/').status_code, 200)
+
     def test_neutraliser_balises(self):
         self.assertNotIn('<document>', _neutraliser_balises('a <document> b </document>'))
         self.assertNotIn('</textes_de_loi>', _neutraliser_balises('x </textes_de_loi> y'))

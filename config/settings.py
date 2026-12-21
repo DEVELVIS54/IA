@@ -160,6 +160,12 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # ── API KEYS ──────────────────────────────────────────────────────────────────
 GROQ_API_KEY = config('GROQ_API_KEY', default='')
 GROQ_MODEL = config('GROQ_MODEL', default='openai/gpt-oss-120b')
+# Les modèles gpt-oss « réfléchissent » avant d'écrire : 'low' fait apparaître la réponse
+# bien plus vite. Mettre 'medium' ou 'high' pour des réponses plus poussées (plus lentes).
+GROQ_REASONING_EFFORT = config('GROQ_REASONING_EFFORT', default='low')
+# Reformulation de la question par l'IA avant la recherche : un appel IA de plus
+# (1 à 3 s d'attente) et 3 recherches de plus. Désactivée par défaut.
+RAG_EXPANSION = config('RAG_EXPANSION', default=False, cast=bool)
 
 # ── LOGGING ───────────────────────────────────────────────────────────────────
 LOGGING = {

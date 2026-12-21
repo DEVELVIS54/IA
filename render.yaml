@@ -8,12 +8,15 @@ services:
     region: frankfurt
     branch: master
     buildCommand: bash build.sh
-    # 1 worker (le modèle ONNX est chargé une fois) ; threads pour le streaming SSE.
+    # 1 worker (le modèle ONNX est chargé une fois, au démarrage : config/wsgi.py).
+    # 8 threads : une réponse IA en streaming occupe un thread tant qu'elle s'écrit ;
+    # la mémoire le permet (~120 Mo / 512). max-requests élevé : chaque redémarrage
+    # du worker recharge le modèle.
     startCommand: >-
       gunicorn config.wsgi:application
       --bind 0.0.0.0:$PORT
-      --workers 1 --threads 4 --worker-class gthread
-      --timeout 180 --max-requests 300 --max-requests-jitter 30
+      --workers 1 --threads 8 --worker-class gthread
+      --timeout 180 --max-requests 2000 --max-requests-jitter 200
     healthCheckPath: /healthz/
     autoDeployTrigger: commit
     envVars:
