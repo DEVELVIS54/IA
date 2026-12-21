@@ -10,7 +10,7 @@ class DocumentUploadSerializer(serializers.ModelSerializer):
 
     def validate_fichier(self, value):
         # Vérifier que c'est un PDF
-        if not value.name.endswith('.pdf'):
+        if not value.name.lower().endswith('.pdf'):
             raise serializers.ValidationError("Seuls les fichiers PDF sont acceptés.")
 
         # Vérifier la taille max 10MB

@@ -139,7 +139,9 @@ if not config('DEBUG', default=False, cast=bool):
 
 # ── UPLOAD ────────────────────────────────────────────────────────────────────
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
-FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
+# Au-delà de 2,5 Mo, un fichier envoyé est écrit dans un fichier temporaire au lieu de
+# rester en mémoire : plusieurs envois simultanés de 10 Mo saturaient les 512 Mo du serveur.
+FILE_UPLOAD_MAX_MEMORY_SIZE = int(2.5 * 1024 * 1024)
 
 # ── LOCALISATION ──────────────────────────────────────────────────────────────
 LANGUAGE_CODE = 'fr-fr'
