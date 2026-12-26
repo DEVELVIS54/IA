@@ -4,10 +4,11 @@ from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied
 from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
-from django.views.defaults import server_error
+from django.views.defaults import permission_denied, server_error
 
 from authentification.tokens import reset_token
 
@@ -30,6 +31,9 @@ class PagesErreurTests(SimpleTestCase):  # SimpleTestCase : tout accès à la ba
 
     def test_404(self):
         self.verifier(self.client.get('/api/auth/verifier-emial/'), 404)
+
+    def test_403(self):
+        self.verifier(permission_denied(RequestFactory().get('/'), PermissionDenied()), 403)
 
     def test_500_sans_base_ni_variable(self):
         self.verifier(server_error(RequestFactory().get('/')), 500)
