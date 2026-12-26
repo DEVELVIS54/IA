@@ -116,6 +116,15 @@ class ClassementDesPassagesTests(IATestCase):
         self.rag().repondre('Qui peut se marier ?', self.conversation)
         self.assertAlmostEqual(LogEchecRAG.objects.get().score_max, 0.2, places=3)
 
+    def test_textes_retires_ne_cachent_pas_les_autres(self):
+        # L'index HNSW ne propose que 40 passages, puis PostgreSQL enlève ceux des textes retirés.
+        for i in range(60):
+            self.texte_de_loi('Retiré', f'Vieux texte {i}', 'retire.pdf', 0.9 + i / 1000, indexe=False)
+        en_vigueur = self.texte_de_loi('Famille', 'Texte en vigueur', 'f.pdf', 0.6)
+        with connection.cursor() as c:  # une petite base de test n'utiliserait pas l'index
+            c.execute('SET LOCAL enable_seqscan = off; SET LOCAL enable_sort = off')
+        self.assertEqual(self.rag()._chercher_par_sens('question'), [en_vigueur])
+
     def test_bonne_question_non_notee(self):
         self.corpus()
         self.rag().repondre(self.MARIAGE, self.conversation)

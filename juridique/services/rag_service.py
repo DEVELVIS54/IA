@@ -248,11 +248,12 @@ class RAGService:
 
     def _chercher_par_sens(self, question: str) -> list:
         embedding = self.embedding_service.generer_embedding(question)
-        proches = list(
-            self._passages()
-            .annotate(distance=CosineDistance('embedding', embedding))
-            .order_by('distance')[:TOP_K]
-        )
+        passages = self._passages().annotate(distance=CosineDistance('embedding', embedding))
+        proches = list(passages.order_by('distance')[:TOP_K])
+        if len(proches) < TOP_K:
+            # L'index HNSW propose 40 passages, puis PostgreSQL enlève ceux des textes retirés ou
+            # supprimés : il peut n'en rester aucun. « + 0.0 » écarte l'index : tout est comparé.
+            proches = list(passages.order_by(F('distance') + 0.0)[:TOP_K])
         if proches:
             self.score_max = max(self.score_max, 1 - proches[0].distance)
         return [c for c in proches if 1 - c.distance >= SIMILARITY_THRESHOLD]
