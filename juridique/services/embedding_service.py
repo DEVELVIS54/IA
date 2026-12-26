@@ -11,13 +11,16 @@ from juridique.models import ChunkDocument, DocumentJuridique
 _model = None
 _model_lock = threading.Lock()
 
+MODELE = 'paraphrase-multilingual-mpnet-base-v2'
+MOTEUR = os.environ.get('EMBEDDING_BACKEND') or 'torch'
+
 def get_model():
     global _model
     if _model is None:
         with _model_lock:
             if _model is None:
                 print("Chargement du modele d'embedding...")
-                if os.environ.get('EMBEDDING_BACKEND') == 'onnx':
+                if MOTEUR == 'onnx':
                     # Hébergement gratuit (512 Mo) : même modèle en ONNX allégé
                     from .onnx_encoder import OnnxSentenceEncoder
                     _model = OnnxSentenceEncoder(
@@ -25,7 +28,7 @@ def get_model():
                 else:
                     from sentence_transformers import SentenceTransformer
                     _model = SentenceTransformer(
-                        'paraphrase-multilingual-mpnet-base-v2',
+                        MODELE,
                         device='cpu'
                     )
                 # Warm-up
@@ -67,7 +70,10 @@ class EmbeddingService:
     # ── Embedding unique avec cache Redis ─────────────────────────────
 
     def generer_embedding(self, texte: str) -> list:
-        cache_key = f"emb_{hashlib.md5(texte[:200].encode()).hexdigest()}"
+        # Tout ce qui change le vecteur est dans la clé : le texte ENTIER (deux questions ou
+        # deux PDF peuvent commencer pareil) et le modèle (l'ONNX diffère un peu de l'original).
+        empreinte = hashlib.md5(f"{MODELE}|{MOTEUR}|{texte}".encode()).hexdigest()
+        cache_key = f"emb_{empreinte}"
         cached = cache.get(cache_key)
         if cached:
             return cached

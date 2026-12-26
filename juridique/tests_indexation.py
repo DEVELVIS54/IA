@@ -78,3 +78,26 @@ class IndexerNouveauxTests(IndexationTestCase):
         self.lancer()
         self.get_model.assert_not_called()
         self.assertEqual(DocumentJuridique.objects.count(), len(NOUVEAUX))
+
+
+class CleDesVecteursTests(IndexationTestCase):
+    def setUp(self):
+        super().setUp()
+        self.modele.encode = mock.Mock(side_effect=self.modele.encode)
+        self.service = EmbeddingService()
+
+    def test_meme_debut_fin_differente_deux_calculs(self):
+        debut = 'Mon employeur ' * 20  # 280 caractères identiques
+        self.service.generer_embedding(debut + 'me licencie')
+        self.service.generer_embedding(debut + 'est décédé, qui hérite ?')
+        self.assertEqual(self.modele.encode.call_count, 2)
+        self.service.generer_embedding(debut + 'me licencie')  # déjà calculé
+        self.assertEqual(self.modele.encode.call_count, 2)
+
+    def test_changement_de_modele(self):
+        for reglage in ('MODELE', 'MOTEUR'):
+            self.service.generer_embedding('question')
+            avant = self.modele.encode.call_count
+            with mock.patch.object(embedding_service, reglage, 'autre'):
+                self.service.generer_embedding('question')
+            self.assertEqual(self.modele.encode.call_count, avant + 1)
