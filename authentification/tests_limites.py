@@ -1,7 +1,9 @@
 """FX-03 : chaque action publique a son propre compteur."""
+import re
 import time
 
 from django.contrib.auth import get_user_model
+from django.core import mail
 from django.core.cache import cache
 from django.test import TestCase
 from rest_framework.test import APIClient
@@ -56,3 +58,44 @@ class CompteursSeparesTests(BaseAPI):
         for route in ('inscription', 'mot-de-passe-oublie', 'renvoyer-verification'):
             self.assertEqual(self.poster(route, email='c@example.com', password=MDP).status_code, 429, route)
         self.assertEqual(self.poster('inscription', ip='41.0.0.2', email='c@example.com', password=MDP).status_code, 201)
+
+
+@tests_rapides
+class EmailsParDestinataireTests(BaseAPI):
+    """FX-04 : noyer la boîte de quelqu'un ne doit pas être possible, même avec beaucoup d'adresses."""
+    def test_dix_demandes_depuis_dix_adresses_trois_emails(self):
+        self.creer()
+        reponses = [self.poster('mot-de-passe-oublie', ip=f'102.0.0.{i}', email=e)
+                    for i, e in enumerate(['awa@example.com', 'AWA@example.com'] * 5)]
+        self.assertEqual(len(mail.outbox), 3)
+        temoin = self.poster('mot-de-passe-oublie', ip='102.0.0.99', email='inconnu@example.com')
+        for r in reponses:
+            self.assertEqual((r.status_code, r.data), (temoin.status_code, temoin.data))
+        # Le plafond d'une personne n'empêche pas les autres de recevoir leur email.
+        self.creer('binta@example.com')
+        self.poster('mot-de-passe-oublie', email='binta@example.com')
+        self.assertEqual(len(mail.outbox), 4)
+
+    def test_les_deux_types_d_email_partagent_le_plafond(self):
+        self.creer(email_verifie=False)
+        for i in range(5):
+            self.poster('renvoyer-verification', ip=f'102.0.0.{i}', email='awa@example.com')
+            self.poster('mot-de-passe-oublie', ip=f'102.0.1.{i}', email='awa@example.com')
+        self.assertEqual(len(mail.outbox), 3)
+
+    def test_demander_sans_effet_ne_consomme_rien(self):
+        # Un compte déjà vérifié ne reçoit pas de lien de vérification : demander ce lien à sa
+        # place ne doit pas épuiser son droit à « Mot de passe oublié ».
+        self.creer()
+        for i in range(10):
+            self.poster('renvoyer-verification', ip=f'102.0.0.{i}', email='awa@example.com')
+        self.poster('mot-de-passe-oublie', email='awa@example.com')
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_les_liens_deja_recus_restent_valables(self):
+        # L'attaquant épuise les 3 envois : la victime a donc un lien valable dans sa boîte.
+        self.creer()
+        for i in range(10):
+            self.poster('mot-de-passe-oublie', ip=f'102.0.0.{i}', email='awa@example.com')
+        lien = re.search(r'https?://\S+uid=\S+', mail.outbox[0].body).group(0)
+        self.assertContains(self.client.get(lien), 'name="nouveau"')

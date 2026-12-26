@@ -13,7 +13,7 @@ from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
-from .antibruteforce import debloquer, empreinte
+from .antibruteforce import compter, debloquer, empreinte
 from .emails import envoyer_reinitialisation, envoyer_verification
 from .serializers import (ChangePasswordSerializer, CustomTokenObtainPairSerializer,
                           InscriptionSerializer, UserSerializer, chercher_par_email)
@@ -35,6 +35,18 @@ def _revoquer_sessions(user):
 
 # Réponse identique que l'adresse existe ou non : on ne révèle pas quels emails ont un compte.
 MSG_ENVOI_GENERIQUE = "Si un compte existe avec cette adresse, un email vient d'être envoyé."
+
+
+EMAILS_PAR_HEURE = 3  # par destinataire
+
+
+def _envoi_autorise(user):
+    """Au plus EMAILS_PAR_HEURE emails par heure vers une même personne, quelle que soit l'IP du demandeur.
+
+    Appelé seulement quand un email va vraiment partir. Si un tiers épuise ces envois, la victime
+    n'est pas privée de son compte : elle a reçu des liens valables.
+    """
+    return compter(f'emails_dest:{empreinte(user.email)}', 3600) <= EMAILS_PAR_HEURE
 
 
 # Limites par adresse IP (valeurs dans settings.DEFAULT_THROTTLE_RATES). Chaque classe a son
@@ -99,7 +111,7 @@ class RenvoyerVerificationView(APIView):
     def post(self, request):
         email = (request.data.get('email') or '').strip()
         user = chercher_par_email(email, is_active=True, email_verifie=False)
-        if user:
+        if user and _envoi_autorise(user):
             envoyer_verification(request, user)
         return Response({'message': MSG_ENVOI_GENERIQUE})
 
@@ -112,7 +124,7 @@ class MotDePasseOublieView(APIView):
     def post(self, request):
         email = (request.data.get('email') or '').strip()
         user = chercher_par_email(email, is_active=True)
-        if user:
+        if user and _envoi_autorise(user):
             envoyer_reinitialisation(request, user)
         return Response({'message': MSG_ENVOI_GENERIQUE})
 
