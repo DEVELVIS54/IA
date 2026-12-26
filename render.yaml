@@ -9,14 +9,17 @@ services:
     branch: master
     buildCommand: bash build.sh
     # 1 worker (le modèle ONNX est chargé une fois, au démarrage : config/wsgi.py).
-    # 8 threads : une réponse IA en streaming occupe un thread tant qu'elle s'écrit ;
-    # la mémoire le permet (~120 Mo / 512). max-requests élevé : chaque redémarrage
-    # du worker recharge le modèle.
+    # 20 threads : une réponse IA en streaming occupe un thread tant qu'elle s'écrit. Il doit
+    # toujours en rester un pour /healthz/, sinon Render croit le serveur mort et le redémarre.
+    # Après la mise en ligne, regarder la mémoire dans Metrics (limite 512 Mo).
+    # max-requests élevé : chaque redémarrage du worker recharge le modèle.
+    # Journal d'accès : %(U)s = chemin SANS les paramètres (les liens des emails contiennent un jeton).
     startCommand: >-
       gunicorn config.wsgi:application
       --bind 0.0.0.0:$PORT
-      --workers 1 --threads 8 --worker-class gthread
+      --workers 1 --threads 20 --worker-class gthread
       --timeout 180 --max-requests 2000 --max-requests-jitter 200
+      --access-logfile - --access-logformat '%(m)s %(U)s %(s)s %(B)s octets %(L)s s'
     healthCheckPath: /healthz/
     autoDeployTrigger: commit
     envVars:
