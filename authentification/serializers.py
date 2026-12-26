@@ -5,6 +5,17 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 
 User = get_user_model()
 
+
+def mot_de_passe_correct(user, saisi):
+    """Compare le mot de passe exact, puis sans les espaces du début et de la fin.
+
+    Tout nouveau mot de passe est enregistré sans ces espaces. L'essai exact reste nécessaire
+    pour les comptes dont l'ancien formulaire de réinitialisation les avait gardés.
+    """
+    return user.check_password(saisi) or (
+        saisi != saisi.strip() and user.check_password(saisi.strip()))
+
+
 class InscriptionSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, min_length=8)
 
@@ -16,6 +27,14 @@ class InscriptionSerializer(serializers.ModelSerializer):
         if User.objects.filter(email=value).exists():
             raise serializers.ValidationError("Cet email est déjà utilisé.")
         return value
+
+    def validate(self, attrs):
+        # Mêmes règles que le changement et la réinitialisation (settings.AUTH_PASSWORD_VALIDATORS).
+        try:
+            validate_password(attrs['password'], User(email=attrs['email']))
+        except DjangoValidationError as e:
+            raise serializers.ValidationError({'password': list(e.messages)})
+        return attrs
 
     def create(self, validated_data):
         user = User.objects.create_user(
@@ -39,6 +58,10 @@ from .antibruteforce import secondes_restantes, enregistrer_echec, reinitialiser
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
     username_field = 'email'
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Reçu tel quel : mot_de_passe_correct() s'occupe des espaces.
+        self.fields['password'].trim_whitespace = False
     def validate(self, attrs):
         email = attrs.get('email')
         password = attrs.get('password')
@@ -62,7 +85,7 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
             raise serializers.ValidationError("Email ou mot de passe incorrect.")
 
         # Vérifie le mot de passe
-        if not user.check_password(password):
+        if not mot_de_passe_correct(user, password):
             enregistrer_echec(email)
             raise serializers.ValidationError("Email ou mot de passe incorrect.")
 
@@ -87,12 +110,12 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         }
         
 class ChangePasswordSerializer(serializers.Serializer):
-    old_password = serializers.CharField(required=True)
+    old_password = serializers.CharField(required=True, trim_whitespace=False)
     new_password = serializers.CharField(required=True, min_length=8)
 
     def validate_old_password(self, value):
         user = self.context['request'].user
-        if not user.check_password(value):
+        if not mot_de_passe_correct(user, value):
             raise serializers.ValidationError("Mot de passe actuel incorrect.")
         return value
 

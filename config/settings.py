@@ -91,6 +91,17 @@ else:
 
 AUTH_USER_MODEL = 'authentification.User'
 
+# Règles vérifiées par validate_password() : inscription, changement et réinitialisation.
+# Sans cette liste, la fonction était bien appelée mais acceptait tout.
+AUTH_PASSWORD_VALIDATORS = [
+    {'NAME': f'django.contrib.auth.password_validation.{regle}'} for regle in (
+        'UserAttributeSimilarityValidator',  # trop proche de l'adresse email
+        'MinimumLengthValidator',            # moins de 8 caractères
+        'CommonPasswordValidator',           # parmi les 20 000 plus utilisés au monde
+        'NumericPasswordValidator',          # que des chiffres
+    )
+]
+
 REST_FRAMEWORK = {
     'EXCEPTION_HANDLER': 'config.erreurs.gerer_erreur',
     'DEFAULT_AUTHENTICATION_CLASSES': (

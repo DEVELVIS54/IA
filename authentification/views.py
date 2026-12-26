@@ -147,9 +147,10 @@ def reinitialiser_mot_de_passe(request):
     if request.method != 'POST':
         return _page(request, 'Nouveau mot de passe', 'Choisissez un mot de passe d\'au moins 8 caractères.', formulaire=True)
 
-    nouveau = request.POST.get('nouveau', '')
+    # Sans les espaces du début et de la fin, comme à l'inscription (voir mot_de_passe_correct).
+    nouveau = request.POST.get('nouveau', '').strip()
     erreurs = []
-    if nouveau != request.POST.get('confirmation', ''):
+    if nouveau != request.POST.get('confirmation', '').strip():
         erreurs.append('Les deux mots de passe ne correspondent pas.')
     elif len(nouveau) < 8:
         erreurs.append('Le mot de passe doit contenir au moins 8 caractères.')
