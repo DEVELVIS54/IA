@@ -37,6 +37,19 @@ def get_model():
     return _model
 
 
+class IndexationImpossible(Exception):
+    """Le document ne peut pas être indexé. Message écrit pour l'administrateur."""
+
+
+def raison_echec(exc: Exception) -> str:
+    """Raison affichable d'un échec d'indexation, sans chemin du serveur ni détail technique."""
+    if isinstance(exc, IndexationImpossible):
+        return str(exc)
+    if isinstance(exc, FileNotFoundError):
+        return "le fichier PDF n'est plus sur le serveur. Ajoutez-le de nouveau."
+    return "erreur technique, voir les journaux du serveur."
+
+
 class EmbeddingService:
 
     def __init__(self):
@@ -120,13 +133,13 @@ class EmbeddingService:
         # Extraction
         texte = self.extraire_texte_pdf(chemin or document_juridique.fichier.path)
         if not texte.strip():
-            raise ValueError("PDF sans texte (PDF scanné ?)")
+            raise IndexationImpossible("PDF sans texte (PDF scanné ?)")
         print(f"  Texte : {len(texte)} caractères")
 
         # Découpage
         chunks = self.decouper_en_chunks(texte)
         if not chunks:
-            raise ValueError("Aucun chunk extrait du document")
+            raise IndexationImpossible("aucun passage extrait du document")
         print(f"  Chunks : {len(chunks)}")
 
         # Embeddings en batch (beaucoup plus rapide qu'un par un)

@@ -13,7 +13,9 @@ class Conversation(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
-        return f"{self.utilisateur.email} - {self.titre}"
+        # Ni titre ni email : le titre est le début de la question, et Django recopie ce texte
+        # dans le journal d'administration à chaque suppression.
+        return f"Conversation n° {self.pk}"
 
 class Message(models.Model):
     ROLES = [('user', 'Utilisateur'), ('assistant', 'Assistant')]
@@ -27,7 +29,7 @@ class Message(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
-        return f"{self.role} - {self.contenu[:50]}"
+        return f"Message n° {self.pk} ({self.role})"
 
 class FeedbackMessage(models.Model):
     """Feedback 👍/👎 sur les réponses de l'IA."""
@@ -47,7 +49,7 @@ class FeedbackMessage(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
-        return f"{self.vote} - {self.message.contenu[:50]}"
+        return f"{self.vote} - message n° {self.message_id}"
 
 class LogEchecRAG(models.Model):
     """Enregistre les questions sans bonne réponse RAG."""
