@@ -2,6 +2,7 @@ import io
 import logging
 import shutil
 import tempfile
+from unittest import mock
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
@@ -9,7 +10,8 @@ from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 from rest_framework.test import APIClient
 
-from juridique.outils_tests import IATestCase
+from juridique.models import Conversation
+from juridique.outils_tests import IATestCase, reponse_ia
 
 from .models import DocumentUtilisateur
 
@@ -71,3 +73,68 @@ class QuotaAnalysesTests(AnalyseTestCase):
         for _ in range(27):
             self.assertEqual(self.envoyer(b'texte', 'lettre.txt').status_code, 400)
         self.assertIn(self.envoyer(b'texte', 'lettre.txt').status_code, REFUS)  # le 41e envoi
+
+
+class DireLaVeriteTests(AnalyseTestCase):
+    def test_analyse_reussie(self):
+        self.create.return_value = reponse_ia('Rapport.')
+        reponse = self.envoyer()
+        self.assertEqual(reponse.status_code, 200)
+        self.assertEqual(reponse.data['resultat_analyse'], 'Rapport.')
+        self.assertEqual((reponse.data['pages_total'], reponse.data['analyse_partielle']), (1, False))
+        messages = Conversation.objects.get(id=reponse.data['conversation_id']).messages.order_by('id')
+        self.assertIn('Bail du logement', messages[0].contenu)
+        self.assertEqual(messages[1].contenu, 'Rapport.')
+
+    def test_pdf_abime(self):
+        for contenu in (pdf('Bail du logement')[:400], b'%PDF-1.4 n importe quoi'):
+            reponse = self.envoyer(contenu)
+            self.assertEqual(reponse.status_code, 422)
+            self.assertIn('Ce PDF est abîmé ou illisible', reponse.data['erreur'])
+        self.create.assert_not_called()
+
+    def test_message_technique_jamais_affiche(self):
+        with mock.patch('documents.views.PdfReader', side_effect=ValueError('invalid literal for int()')):
+            reponse = self.envoyer()
+        self.assertEqual(reponse.status_code, 422)
+        self.assertNotIn('invalid literal', str(reponse.data))
+        self.assertNotIn('invalid literal', DocumentUtilisateur.objects.get().resultat_analyse)
+
+    def test_pdf_sans_texte(self):
+        reponse = self.envoyer(pdf(''))
+        self.assertEqual(reponse.status_code, 422)
+        self.assertIn('scanné', reponse.data['erreur'])
+
+    def test_caractere_nul_retire(self):
+        with mock.patch('pypdf.PageObject.extract_text', return_value='Loyer\x00 75000 F'):
+            self.assertEqual(self.envoyer().status_code, 200)
+        self.assertIn('Loyer 75000 F', DocumentUtilisateur.objects.get().texte_extrait)
+
+    def test_panne_ou_reponse_vide_sans_conversation(self):
+        for effet in (RuntimeError('panne'), [reponse_ia(None)], [reponse_ia('  ')]):
+            self.create.side_effect = effet
+            reponse = self.envoyer()
+            self.assertEqual(reponse.status_code, 503)
+            self.assertIn('Réessayez dans un instant', reponse.data['erreur'])
+        self.assertFalse(Conversation.objects.exists())
+        self.assertEqual(set(DocumentUtilisateur.objects.values_list('statut', flat=True)), {'erreur'})
+
+    def test_coupure_pendant_l_enregistrement(self):
+        """Conversation, messages et document : ensemble ou pas du tout."""
+        with mock.patch('documents.views.Message.objects.create', side_effect=[None, RuntimeError('coupure')]):
+            self.assertEqual(self.envoyer().status_code, 503)
+        self.assertFalse(Conversation.objects.exists())
+        self.assertEqual(DocumentUtilisateur.objects.get().statut, 'erreur')
+
+    def test_soixante_pages_avertissement_en_tete(self):
+        for pages in (['page courte'] * 60, ['clause ' * 300] * 60):
+            reponse = self.envoyer(pdf(*pages))
+            self.assertTrue(reponse.data['resultat_analyse'].startswith('⚠️ **Document long'))
+            self.assertIn('Sur 60 page(s)', reponse.data['resultat_analyse'])
+            self.assertEqual((reponse.data['pages_total'], reponse.data['analyse_partielle']), (60, True))
+            self.assertIn('à 60 non fournies', self.envoye())
+
+    @override_settings(GROQ_MODEL='openai/gpt-oss-120b', GROQ_REASONING_EFFORT='low')
+    def test_reflexion_reduite_comme_dans_le_chat(self):
+        self.envoyer()
+        self.assertEqual(self.create.call_args.kwargs.get('reasoning_effort'), 'low')
