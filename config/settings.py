@@ -16,6 +16,10 @@ RENDER_EXTERNAL_HOSTNAME = os.environ.get('RENDER_EXTERNAL_HOSTNAME')
 if RENDER_EXTERNAL_HOSTNAME and RENDER_EXTERNAL_HOSTNAME not in ALLOWED_HOSTS:
     ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
 
+# Render définit la variable RENDER. Elle dit si l'on peut croire l'en-tête CF-Connecting-IP
+# (config/middleware.py) ; ne pas la définir ailleurs.
+SUR_RENDER = bool(os.environ.get('RENDER'))
+
 INSTALLED_APPS = [
     'django.contrib.admin',
     'django.contrib.auth',
@@ -34,6 +38,8 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # En premier : toutes les limites par adresse dépendent de lui.
+    'config.middleware.AdresseReelleMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'corsheaders.middleware.CorsMiddleware',
@@ -101,9 +107,9 @@ REST_FRAMEWORK = {
         'user': '200/hour',
         'login': '5/minute',
     },
-    # Render met l'application derrière un proxy : sans ceci, tous les visiteurs anonymes
-    # partagent la même adresse IP (le proxy) et se bloquent mutuellement.
-    'NUM_PROXIES': None if DEBUG else 1,
+    # X-Forwarded-For est réécrit ou supprimé par AdresseReelleMiddleware : il ne contient
+    # jamais plus d'une adresse, la vraie.
+    'NUM_PROXIES': 1,
 }
 
 SIMPLE_JWT = {
