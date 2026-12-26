@@ -11,6 +11,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
+from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from .antibruteforce import compter, debloquer, empreinte
@@ -225,5 +226,9 @@ class ChangePasswordView(APIView):
             request.user.set_password(serializer.validated_data['new_password'])
             request.user.save()
             _revoquer_sessions(request.user)
-            return Response({'message': 'Mot de passe modifié.'})
+            # Toutes les sessions viennent d'être coupées : on en rouvre une pour la personne
+            # qui vient de prouver son identité.
+            refresh = RefreshToken.for_user(request.user)
+            return Response({'message': 'Mot de passe modifié.',
+                             'access': str(refresh.access_token), 'refresh': str(refresh)})
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)

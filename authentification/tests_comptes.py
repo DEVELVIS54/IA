@@ -95,3 +95,28 @@ class EntreesInvalidesTests(BaseAPI):
                 calculs.append(encode.call_count)
             self.assertEqual(calculs[0], calculs[1])
             self.assertGreater(calculs[0], 0)
+
+
+@tests_rapides
+class ConnexionEtJetonsTests(BaseAPI):
+    """FX-11 : dernière connexion exacte, et nouveaux jetons après un changement de mot de passe."""
+    def test_derniere_connexion_remplie_par_l_api(self):
+        user = self.creer()
+        self.assertEqual(self.poster('connexion', email=user.email, password='faux').status_code, 400)
+        user.refresh_from_db()
+        self.assertIsNone(user.last_login)
+        self.assertEqual(self.poster('connexion', email=user.email, password=MDP).status_code, 200)
+        user.refresh_from_db()
+        self.assertIsNotNone(user.last_login)
+
+    def test_changement_de_mot_de_passe_garde_l_appareil_courant(self):
+        user = self.creer()
+        ici = self.poster('connexion', email=user.email, password=MDP).data
+        ailleurs = self.poster('connexion', email=user.email, password=MDP).data
+        r = self.poster('change-password', jeton=ici['access'], old_password=MDP, new_password='Nouveau!2026x')
+        self.assertEqual((r.status_code, r.data['message']), (200, 'Mot de passe modifié.'))
+        for ancien in (ici, ailleurs):
+            self.assertEqual(self.poster('refresh', refresh=ancien['refresh']).status_code, 401)
+        self.assertEqual(self.poster('refresh', refresh=r.data['refresh']).status_code, 200)
+        moi = self.api.get('/api/auth/me/', HTTP_AUTHORIZATION=f"Bearer {r.data['access']}")
+        self.assertEqual(moi.data['email'], user.email)

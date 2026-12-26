@@ -1,6 +1,7 @@
 from rest_framework import exceptions, serializers
 from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import make_password
+from django.contrib.auth.models import update_last_login
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
@@ -124,6 +125,10 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
                 'code': 'email_non_verifie',
                 'detail': "Confirmez d'abord votre adresse email : ouvrez le lien que nous vous avons envoyé.",
             })
+
+        # Date lue par le tableau de bord (« Comptes connectés »). Le réglage UPDATE_LAST_LOGIN
+        # ne suffirait pas : cette méthode remplace celle qui l'utilise.
+        update_last_login(None, user)
 
         refresh = self.get_token(user)
         return {

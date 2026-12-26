@@ -135,7 +135,12 @@ SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(hours=1),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=30),
     'ROTATE_REFRESH_TOKENS': True,
+    # Laisser False tant que les applis n'enregistrent pas le jeton renouvelé : l'appli mobile garde
+    # l'ancien, et chaque onglet du site a le sien. Refuser l'ancien les déconnecterait (FX-42, FX-43).
     'BLACKLIST_AFTER_ROTATION': False,
+    # Ne pas activer CHECK_REVOKE_TOKEN tel quel (FX-44) : un jeton déjà émis n'a pas l'information
+    # attendue, et le renouvellement recopie ce manque. L'accès répondrait 401 sans fin alors que
+    # le renouvellement répond 200 : l'utilisateur resterait coincé sans être renvoyé à la connexion.
     'ALGORITHM': 'HS256',
     'AUTH_HEADER_TYPES': ('Bearer',),
 }
