@@ -6,9 +6,10 @@ Appelé après charger_corpus dans build.sh. Utilise l'encodeur configuré
 from pathlib import Path
 
 from django.conf import settings
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
+from django.db.models import Q
 
-from juridique.models import DocumentJuridique, ChunkDocument
+from juridique.models import DocumentJuridique
 from juridique.services.embedding_service import EmbeddingService
 
 NOUVEAUX = [
@@ -22,44 +23,34 @@ class Command(BaseCommand):
     help = "Indexe les nouveaux documents juridiques absents de la base."
 
     def handle(self, *args, **opts):
-        service = EmbeddingService()
+        service = None
         total = 0
+        echecs = []
 
         for chemin_rel, titre, categorie in NOUVEAUX:
-            if DocumentJuridique.objects.filter(titre=titre).exists():
+            # Le fichier d'abord : le titre a pu recevoir un statut ou être corrigé à la main.
+            existants = DocumentJuridique.objects.filter(Q(fichier=chemin_rel) | Q(titre=titre))
+            # « Présent » = indexé ET avec des passages. Un essai raté ne compte pas : on réessaie.
+            if existants.filter(indexe=True, chunks__isnull=False).exists():
                 self.stdout.write(f"Déjà présent : {titre}")
                 continue
 
             chemin = Path(settings.BASE_DIR) / chemin_rel
             if not chemin.exists():
                 chemin = Path(settings.MEDIA_ROOT) / chemin_rel
-            if not chemin.exists():
-                self.stdout.write(self.style.WARNING(f"Introuvable : {chemin_rel}"))
-                continue
-
-            doc = DocumentJuridique.objects.create(
-                titre=titre, categorie=categorie, fichier=chemin_rel, indexe=False
-            )
 
             self.stdout.write(f"Indexation : {titre}")
             try:
-                texte = service.extraire_texte_pdf(str(chemin))
-                if not texte.strip():
-                    self.stdout.write(self.style.WARNING(f"  PDF sans texte"))
-                    continue
-                chunks = service.decouper_en_chunks(texte)
-                embeddings = service.generer_embeddings_batch(chunks)
-                ChunkDocument.objects.filter(document=doc).delete()
-                ChunkDocument.objects.bulk_create([
-                    ChunkDocument(document=doc, contenu=chunks[i],
-                                  embedding=embeddings[i], numero_page=i)
-                    for i in range(len(chunks))
-                ], batch_size=100)
-                doc.indexe = True
-                doc.save()
-                total += len(chunks)
-                self.stdout.write(self.style.SUCCESS(f"  {len(chunks)} passages indexés"))
+                service = service or EmbeddingService()  # charge le modèle seulement si besoin
+                doc = existants.first() or DocumentJuridique.objects.create(
+                    titre=titre, categorie=categorie, fichier=chemin_rel, indexe=False)
+                nombre = service.indexer_document(doc, chemin=str(chemin))
+                total += nombre
+                self.stdout.write(self.style.SUCCESS(f"  {nombre} passages indexés"))
             except Exception as e:
-                self.stdout.write(self.style.ERROR(f"  Erreur : {e}"))
+                echecs.append(f"{titre} : {e}")
 
-        self.stdout.write(self.style.SUCCESS(f"\nTotal nouveaux passages : {total}"))
+        self.stdout.write(f"Total nouveaux passages : {total}")
+        if echecs:
+            # Arrête le build : l'ancienne version reste en ligne et l'erreur se voit.
+            raise CommandError('Indexation incomplète : ' + ' ; '.join(echecs))

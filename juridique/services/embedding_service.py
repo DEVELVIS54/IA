@@ -3,8 +3,9 @@ import os
 import threading
 import hashlib
 from django.core.cache import cache
+from django.db import transaction
 from pypdf import PdfReader
-from juridique.models import ChunkDocument
+from juridique.models import ChunkDocument, DocumentJuridique
 
 # ── Singleton thread-safe ──────────────────────────────────────────────────
 _model = None
@@ -105,11 +106,13 @@ class EmbeddingService:
 
     # ── Indexation complète optimisée ─────────────────────────────────
 
-    def indexer_document(self, document_juridique) -> int:
+    def indexer_document(self, document_juridique, chemin: str = None) -> int:
+        """Remplace les passages d'un document. Tout ou rien : en cas d'erreur, les anciens
+        passages restent et le document garde son état."""
         print(f"\nIndexation : {document_juridique.titre}")
 
         # Extraction
-        texte = self.extraire_texte_pdf(document_juridique.fichier.path)
+        texte = self.extraire_texte_pdf(chemin or document_juridique.fichier.path)
         if not texte.strip():
             raise ValueError("PDF sans texte (PDF scanné ?)")
         print(f"  Texte : {len(texte)} caractères")
@@ -124,10 +127,7 @@ class EmbeddingService:
         print(f"  Génération des embeddings en batch...")
         embeddings = self.generer_embeddings_batch([c for c in chunks])
 
-        # Suppression anciens chunks
-        ChunkDocument.objects.filter(document=document_juridique).delete()
-
-        # Insertion optimisée en base
+        # Tout le calcul (long) est fini : on ne touche à la base que maintenant.
         chunks_a_creer = [
             ChunkDocument(
                 document=document_juridique,
@@ -137,12 +137,12 @@ class EmbeddingService:
             )
             for i in range(len(chunks))
         ]
-        # bulk_create par lots de 100 pour éviter les timeouts PostgreSQL
-        for i in range(0, len(chunks_a_creer), 100):
-            ChunkDocument.objects.bulk_create(chunks_a_creer[i:i + 100])
-
+        with transaction.atomic():
+            ChunkDocument.objects.filter(document=document_juridique).delete()
+            # par lots de 100 pour éviter les timeouts PostgreSQL
+            ChunkDocument.objects.bulk_create(chunks_a_creer, batch_size=100)
+            DocumentJuridique.objects.filter(pk=document_juridique.pk).update(indexe=True)
         document_juridique.indexe = True
-        document_juridique.save()
 
         print(f"  ✅ {len(chunks_a_creer)} chunks indexés")
         return len(chunks_a_creer)
