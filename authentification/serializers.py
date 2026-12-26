@@ -5,9 +5,14 @@ from django.contrib.auth.models import update_last_login
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
+from rest_framework_simplejwt.exceptions import InvalidToken
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer, TokenRefreshSerializer
+
+from .antibruteforce import demander_essai, essai_reussi, message_attente
 
 User = get_user_model()
 MSG_EMAIL_PRIS = "Cet email est déjà utilisé."
+
 
 def chercher_par_email(email, **filtres):
     """Trouve le compte d'une adresse sans tenir compte des majuscules, ou None.
@@ -16,7 +21,10 @@ def chercher_par_email(email, **filtres):
     puis un compte vérifié, puis le plus ancien (le choix est toujours le même).
     """
     email = (email or '').strip()
-    comptes = list(User.objects.filter(email__iexact=email, **filtres).order_by('-email_verifie', 'pk'))
+    # PostgreSQL confond « ı » et « i », ou « ſ » et « s », en majuscules. On revérifie avec la même
+    # règle que le verrou anti-force brute, sinon ces lettres donneraient des essais illimités.
+    comptes = [u for u in User.objects.filter(email__iexact=email, **filtres).order_by('-email_verifie', 'pk')
+               if u.email.lower() == email.lower()]
     return next((u for u in comptes if u.email == email), comptes[0] if comptes else None)
 
 
@@ -80,13 +88,12 @@ class InscriptionSerializer(serializers.ModelSerializer):
             # et c'est la base qui refuse la seconde.
             raise serializers.ValidationError({'email': [MSG_EMAIL_PRIS]})
 
+
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ['id', 'email', 'created_at', 'email_verifie']
-from rest_framework_simplejwt.exceptions import InvalidToken
-from rest_framework_simplejwt.serializers import TokenObtainPairSerializer, TokenRefreshSerializer
-from .antibruteforce import demander_essai, essai_reussi, message_attente
+
 
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
     username_field = 'email'
@@ -95,6 +102,7 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         super().__init__(*args, **kwargs)
         # Reçu tel quel : mot_de_passe_correct() s'occupe des espaces.
         self.fields['password'].trim_whitespace = False
+
     def validate(self, attrs):
         email = attrs.get('email')
         password = attrs.get('password')
@@ -135,7 +143,8 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
             'access': str(refresh.access_token),
             'refresh': str(refresh),
         }
-        
+
+
 class RenouvellementSerializer(TokenRefreshSerializer):
     def validate(self, attrs):
         try:

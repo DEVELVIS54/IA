@@ -47,6 +47,13 @@ class EmailUniqueTests(BaseAPITestCase):
         self.poster('mot-de-passe-oublie', email='Awa@example.com')
         self.assertEqual(mail.outbox[-1].to, ['Awa@example.com'])
 
+    def test_lettres_voisines_ne_contournent_pas_le_verrou(self):
+        # Pour PostgreSQL, « ı » (i sans point) et « ſ » (s long) ont pour majuscules I et S : la
+        # recherche sans casse trouvait donc le compte, alors que le verrou comptait une autre adresse.
+        self.creer('issa@example.com')
+        for email in ('ıssa@example.com', 'iſsa@example.com', 'ıſſa@example.com'):
+            self.assertEqual(self.poster('connexion', email=email, password=MDP).status_code, 400, email)
+
 
 @tests_rapides
 class EntreesInvalidesTests(BaseAPITestCase):
