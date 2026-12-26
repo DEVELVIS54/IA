@@ -3,12 +3,16 @@ import os
 import threading
 import hashlib
 from django.core.cache import cache
+from django.db import transaction
 from pypdf import PdfReader
-from juridique.models import ChunkDocument
+from juridique.models import ChunkDocument, DocumentJuridique
 
 # ── Singleton thread-safe ──────────────────────────────────────────────────
 _model = None
 _model_lock = threading.Lock()
+
+MODELE = 'paraphrase-multilingual-mpnet-base-v2'
+MOTEUR = os.environ.get('EMBEDDING_BACKEND') or 'torch'
 
 def get_model():
     global _model
@@ -16,7 +20,7 @@ def get_model():
         with _model_lock:
             if _model is None:
                 print("Chargement du modele d'embedding...")
-                if os.environ.get('EMBEDDING_BACKEND') == 'onnx':
+                if MOTEUR == 'onnx':
                     # Hébergement gratuit (512 Mo) : même modèle en ONNX allégé
                     from .onnx_encoder import OnnxSentenceEncoder
                     _model = OnnxSentenceEncoder(
@@ -24,13 +28,26 @@ def get_model():
                 else:
                     from sentence_transformers import SentenceTransformer
                     _model = SentenceTransformer(
-                        'paraphrase-multilingual-mpnet-base-v2',
+                        MODELE,
                         device='cpu'
                     )
                 # Warm-up
                 _model.encode("test", normalize_embeddings=True)
                 print("Modele charge !")
     return _model
+
+
+class IndexationImpossible(Exception):
+    """Le document ne peut pas être indexé. Message écrit pour l'administrateur."""
+
+
+def raison_echec(exc: Exception) -> str:
+    """Raison affichable d'un échec d'indexation, sans chemin du serveur ni détail technique."""
+    if isinstance(exc, IndexationImpossible):
+        return str(exc)
+    if isinstance(exc, FileNotFoundError):
+        return "le fichier PDF n'est plus sur le serveur. Ajoutez-le de nouveau."
+    return "erreur technique, voir les journaux du serveur."
 
 
 class EmbeddingService:
@@ -66,7 +83,10 @@ class EmbeddingService:
     # ── Embedding unique avec cache Redis ─────────────────────────────
 
     def generer_embedding(self, texte: str) -> list:
-        cache_key = f"emb_{hashlib.md5(texte[:200].encode()).hexdigest()}"
+        # Tout ce qui change le vecteur est dans la clé : le texte ENTIER (deux questions ou
+        # deux PDF peuvent commencer pareil) et le modèle (l'ONNX diffère un peu de l'original).
+        empreinte = hashlib.md5(f"{MODELE}|{MOTEUR}|{texte}".encode()).hexdigest()
+        cache_key = f"emb_{empreinte}"
         cached = cache.get(cache_key)
         if cached:
             return cached
@@ -105,29 +125,28 @@ class EmbeddingService:
 
     # ── Indexation complète optimisée ─────────────────────────────────
 
-    def indexer_document(self, document_juridique) -> int:
+    def indexer_document(self, document_juridique, chemin: str = None) -> int:
+        """Remplace les passages d'un document. Tout ou rien : en cas d'erreur, les anciens
+        passages restent et le document garde son état."""
         print(f"\nIndexation : {document_juridique.titre}")
 
         # Extraction
-        texte = self.extraire_texte_pdf(document_juridique.fichier.path)
+        texte = self.extraire_texte_pdf(chemin or document_juridique.fichier.path)
         if not texte.strip():
-            raise ValueError("PDF sans texte (PDF scanné ?)")
+            raise IndexationImpossible("PDF sans texte (PDF scanné ?)")
         print(f"  Texte : {len(texte)} caractères")
 
         # Découpage
         chunks = self.decouper_en_chunks(texte)
         if not chunks:
-            raise ValueError("Aucun chunk extrait du document")
+            raise IndexationImpossible("aucun passage extrait du document")
         print(f"  Chunks : {len(chunks)}")
 
         # Embeddings en batch (beaucoup plus rapide qu'un par un)
         print(f"  Génération des embeddings en batch...")
         embeddings = self.generer_embeddings_batch([c for c in chunks])
 
-        # Suppression anciens chunks
-        ChunkDocument.objects.filter(document=document_juridique).delete()
-
-        # Insertion optimisée en base
+        # Tout le calcul (long) est fini : on ne touche à la base que maintenant.
         chunks_a_creer = [
             ChunkDocument(
                 document=document_juridique,
@@ -137,12 +156,12 @@ class EmbeddingService:
             )
             for i in range(len(chunks))
         ]
-        # bulk_create par lots de 100 pour éviter les timeouts PostgreSQL
-        for i in range(0, len(chunks_a_creer), 100):
-            ChunkDocument.objects.bulk_create(chunks_a_creer[i:i + 100])
-
+        with transaction.atomic():
+            ChunkDocument.objects.filter(document=document_juridique).delete()
+            # par lots de 100 pour éviter les timeouts PostgreSQL
+            ChunkDocument.objects.bulk_create(chunks_a_creer, batch_size=100)
+            DocumentJuridique.objects.filter(pk=document_juridique.pk).update(indexe=True)
         document_juridique.indexe = True
-        document_juridique.save()
 
         print(f"  ✅ {len(chunks_a_creer)} chunks indexés")
         return len(chunks_a_creer)

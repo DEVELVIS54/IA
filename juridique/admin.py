@@ -1,5 +1,9 @@
-from django.contrib import admin
+import logging
+
+from django.contrib import admin, messages
 from .models import DocumentJuridique, ChunkDocument, Conversation, Message
+
+logger = logging.getLogger(__name__)
 
 @admin.register(DocumentJuridique)
 class DocumentJuridiqueAdmin(admin.ModelAdmin):
@@ -9,12 +13,20 @@ class DocumentJuridiqueAdmin(admin.ModelAdmin):
     actions = ['indexer_documents']
 
     def indexer_documents(self, request, queryset):
-        from .services.embedding_service import EmbeddingService
-        service = EmbeddingService()
+        from .services.embedding_service import EmbeddingService, raison_echec
+        indexes = 0
         for doc in queryset:
-            service.indexer_document(doc)
-        self.message_user(request, f"{queryset.count()} document(s) indexe(s).")
-    indexer_documents.short_description = "Indexer les documents selectionnes"
+            try:
+                EmbeddingService().indexer_document(doc)
+                indexes += 1
+            except Exception as exc:
+                # Un document en échec n'empêche pas d'indexer les suivants.
+                logger.exception("Échec de l'indexation du document %s", doc.pk)
+                self.message_user(request, f"« {doc.titre} » non indexé : {raison_echec(exc)}",
+                                  level=messages.ERROR)
+        if indexes:
+            self.message_user(request, f"{indexes} document(s) indexé(s).")
+    indexer_documents.short_description = "Indexer les documents sélectionnés"
 
 @admin.register(Conversation)
 class ConversationAdmin(admin.ModelAdmin):

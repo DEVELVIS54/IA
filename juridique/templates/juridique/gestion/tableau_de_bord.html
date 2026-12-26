@@ -20,7 +20,7 @@ p.sous{color:#ffffff99;margin:0 0 20px;font-size:14px}
 .carte{background:#262626;border-radius:16px;padding:18px}
 .carte .valeur{font-size:26px;font-weight:800}
 .carte .label{color:#ffffffa6;font-size:13px}
-.carte .detail{color:#ffffff73;font-size:12px;margin-top:4px}
+.carte .detail{color:#ffffff8c;font-size:12px;margin-top:4px}
 .table-wrap{overflow-x:auto;background:#262626;border-radius:16px}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{text-align:left;padding:11px 14px;border-bottom:1px solid #333;vertical-align:top}
@@ -32,14 +32,14 @@ tr:last-child td{border-bottom:0}
 .danger{background:#EF2B2D22;color:#ff8a8b}
 .btn{display:inline-block;padding:7px 14px;border:0;border-radius:10px;background:#FCD116;color:#0A0A0A;font-weight:700;font-size:13px;cursor:pointer}
 .btn:hover{filter:brightness(1.08)}
-.btn.rouge{background:#EF2B2D;color:#fff}
+.btn.rouge{background:#D32022;color:#fff}
 .btn:disabled{opacity:.4;cursor:not-allowed}
 .msg{padding:12px 16px;border-radius:12px;margin:0 0 16px;font-size:14px}
 .msg.success{background:#5BD08A22;color:#5BD08A}
 .msg.error{background:#EF2B2D22;color:#ff8a8b}
-.vide{padding:22px;color:#ffffff73;text-align:center}
+.vide{padding:22px;color:#ffffff8c;text-align:center}
 .extrait{max-width:420px;color:#ffffffcc}
-.muted{color:#ffffff73}
+.muted{color:#ffffff8c}
 form.inline{display:inline}
 </style>
 </head>
@@ -48,19 +48,20 @@ form.inline{display:inline}
   <div class="marque"><img src="{% static 'juridique/logo.svg' %}" alt="" width="36" height="36"><div>Faso<span>X IA</span> · Administration</div></div>
   <nav>
     <a href="{% url 'gestion-ia' %}">Tableau de bord</a>
-    <a href="/admin/">Django admin</a>
+    <a href="/admin/">Administration avancée</a>
   </nav>
 </header>
 
 <main>
   {% if messages %}
     {% for message in messages %}
-      <div class="msg {{ message.tags }}">{{ message }}</div>
+      <div class="msg {{ message.tags }}" role="{% if message.level_tag == 'error' %}alert{% else %}status{% endif %}">{{ message }}</div>
     {% endfor %}
   {% endif %}
 
   <h1>Tableau de bord</h1>
   <p class="sous">Activité du site, gestion des comptes et du contenu. Les actions sensibles sont réservées aux superutilisateurs et tracées dans le journal.</p>
+  <p class="sous">Confidentialité : le titre et les messages des conversations ne sont pas affichés sur cette page. Deux exceptions, sans nom d'utilisateur, pour améliorer les réponses : les questions sans bonne réponse et les réponses mal notées.</p>
 
   <h2>Activité</h2>
   <div class="stats">
@@ -85,7 +86,7 @@ form.inline{display:inline}
     </div>
     <div class="carte">
       <div class="valeur">{{ stats.feedbacks_positifs }} / {{ stats.feedbacks_negatifs }}</div>
-      <div class="label">Feedbacks 👍 / 👎</div>
+      <div class="label">Avis 👍 / 👎</div>
     </div>
     <div class="carte">
       <div class="valeur">{{ stats.echecs }}</div>
@@ -99,11 +100,10 @@ form.inline{display:inline}
   </div>
 
   <h2>Utilisateurs (récents)</h2>
-  <p class="sous">Les conversations et les questions ne sont pas affichées ici : seuls les comptes et les compteurs le sont.</p>
   <div class="table-wrap">
     <table>
       <thead>
-        <tr><th>Email</th><th>Inscrit le</th><th>Dernière connexion</th><th>Rôle</th><th>Statut</th><th></th></tr>
+        <tr><th>Email</th><th>Inscrit le</th><th>Dernière connexion</th><th>Rôle</th><th>Statut</th><th>Actions</th></tr>
       </thead>
       <tbody>
         {% for u in utilisateurs %}
@@ -112,7 +112,7 @@ form.inline{display:inline}
           <td class="muted">{{ u.date_joined|date:"d/m/Y H:i" }}</td>
           <td class="muted">{{ u.last_login|date:"d/m/Y H:i"|default:"jamais" }}</td>
           <td>
-            {% if u.is_superuser %}<span class="badge ok">Superutilisateur</span>{% elif u.is_staff %}<span class="badge ok">Staff</span>{% else %}<span class="badge non">Utilisateur</span>{% endif %}
+            {% if u.is_superuser %}<span class="badge ok">Superutilisateur</span>{% elif u.is_staff %}<span class="badge ok">Équipe</span>{% else %}<span class="badge non">Utilisateur</span>{% endif %}
           </td>
           <td>
             {% if u.is_active %}<span class="badge ok">Actif</span>{% else %}<span class="badge danger">Désactivé</span>{% endif %}
@@ -120,9 +120,9 @@ form.inline{display:inline}
           </td>
           <td>
             {% if request.user.is_superuser and u.pk != request.user.pk %}
-            <form class="inline" method="post" action="{% url 'gestion-ia-basculer-utilisateur' u.pk %}">
+            <form class="inline" method="post" action="{% url 'gestion-ia-basculer-utilisateur' u.pk %}"{% if u.is_active %} onsubmit="return confirm('Désactiver ce compte ? Son accès est coupé tout de suite. Vous pourrez le réactiver.');"{% endif %}>
               {% csrf_token %}
-              <button class="btn {% if u.is_active %}rouge{% endif %}" type="submit">{% if u.is_active %}Désactiver{% else %}Réactiver{% endif %}</button>
+              <button class="btn {% if u.is_active %}rouge{% endif %}" type="submit" aria-label="{% if u.is_active %}Désactiver{% else %}Réactiver{% endif %} {{ u.email }}">{% if u.is_active %}Désactiver{% else %}Réactiver{% endif %}</button>
             </form>
             {% endif %}
           </td>
@@ -138,12 +138,12 @@ form.inline{display:inline}
   <div class="table-wrap">
     <table>
       <thead>
-        <tr><th>Titre</th><th>Utilisateur</th><th>Messages</th><th>Mise à jour</th><th></th></tr>
+        <tr><th>Conversation</th><th>Utilisateur</th><th>Messages</th><th>Mise à jour</th><th>Actions</th></tr>
       </thead>
       <tbody>
         {% for c in conversations_recentes %}
         <tr>
-          <td class="extrait">{{ c.titre|default:"(sans titre)" }}</td>
+          <td>n° {{ c.pk }}</td>
           <td class="muted">{{ c.utilisateur.email }}</td>
           <td>{{ c.nb_messages }}</td>
           <td class="muted">{{ c.updated_at|date:"d/m/Y H:i" }}</td>
@@ -151,7 +151,7 @@ form.inline{display:inline}
             {% if request.user.is_superuser %}
             <form class="inline" method="post" action="{% url 'gestion-ia-supprimer-conversation' c.pk %}" onsubmit="return confirm('Supprimer cette conversation et ses messages ? Action irréversible.');">
               {% csrf_token %}
-              <button class="btn rouge" type="submit">Supprimer</button>
+              <button class="btn rouge" type="submit" aria-label="Supprimer la conversation n° {{ c.pk }}">Supprimer</button>
             </form>
             {% endif %}
           </td>
@@ -164,11 +164,11 @@ form.inline{display:inline}
   </div>
 
   <h2>Documents juridiques</h2>
-  <p class="sous">Ajout des fichiers PDF dans le <a href="/admin/juridique/documentjuridique/add/" style="color:#FCD116">Django admin</a>. Indexez ensuite chaque document pour qu'il soit utilisé par l'IA.</p>
+  <p class="sous">Ajout des fichiers PDF dans l'<a href="/admin/juridique/documentjuridique/add/" style="color:#FCD116">administration avancée</a>. Indexez ensuite chaque document pour qu'il soit utilisé par l'IA.</p>
   <div class="table-wrap">
     <table>
       <thead>
-        <tr><th>Titre</th><th>Catégorie</th><th>Statut</th><th>Passages</th><th>Ajouté le</th><th></th></tr>
+        <tr><th>Titre</th><th>Catégorie</th><th>Statut</th><th>Passages</th><th>Ajouté le</th><th>Actions</th></tr>
       </thead>
       <tbody>
         {% for doc in documents %}
@@ -183,12 +183,12 @@ form.inline{display:inline}
           <td>
             <form class="inline" method="post" action="{% url 'gestion-ia-indexer' doc.pk %}">
               {% csrf_token %}
-              <button class="btn" type="submit">{% if doc.indexe %}Réindexer{% else %}Indexer{% endif %}</button>
+              <button class="btn" type="submit" aria-label="{% if doc.indexe %}Réindexer{% else %}Indexer{% endif %} {{ doc.titre }}">{% if doc.indexe %}Réindexer{% else %}Indexer{% endif %}</button>
             </form>
             {% if request.user.is_superuser %}
             <form class="inline" method="post" action="{% url 'gestion-ia-supprimer-document' doc.pk %}" onsubmit="return confirm('Supprimer ce document et tous ses passages ? Action irréversible.');">
               {% csrf_token %}
-              <button class="btn rouge" type="submit">Supprimer</button>
+              <button class="btn rouge" type="submit" aria-label="Supprimer {{ doc.titre }}">Supprimer</button>
             </form>
             {% endif %}
           </td>
@@ -204,18 +204,17 @@ form.inline{display:inline}
   <div class="table-wrap">
     <table>
       <thead>
-        <tr><th>Question</th><th>Score max</th><th>Utilisateur</th><th>Date</th></tr>
+        <tr><th>Question</th><th>Similarité</th><th>Date</th></tr>
       </thead>
       <tbody>
         {% for echec in echecs %}
         <tr>
           <td class="extrait">{{ echec.question }}</td>
           <td>{{ echec.score_max|floatformat:2 }}</td>
-          <td class="muted">{{ echec.utilisateur.email }}</td>
           <td class="muted">{{ echec.created_at|date:"d/m/Y H:i" }}</td>
         </tr>
         {% empty %}
-        <tr><td colspan="4" class="vide">Aucune question sans réponse enregistrée.</td></tr>
+        <tr><td colspan="3" class="vide">Aucune question sans réponse enregistrée.</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -225,18 +224,17 @@ form.inline{display:inline}
   <div class="table-wrap">
     <table>
       <thead>
-        <tr><th>Réponse de l'IA</th><th>Commentaire</th><th>Utilisateur</th><th>Date</th></tr>
+        <tr><th>Réponse de l'IA</th><th>Commentaire</th><th>Date</th></tr>
       </thead>
       <tbody>
         {% for feedback in feedbacks_negatifs %}
         <tr>
           <td class="extrait">{{ feedback.message.contenu|truncatechars:280 }}</td>
           <td>{{ feedback.commentaire|default:"—" }}</td>
-          <td class="muted">{{ feedback.utilisateur.email }}</td>
           <td class="muted">{{ feedback.created_at|date:"d/m/Y H:i" }}</td>
         </tr>
         {% empty %}
-        <tr><td colspan="4" class="vide">Aucun feedback négatif.</td></tr>
+        <tr><td colspan="3" class="vide">Aucun avis négatif.</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -256,7 +254,8 @@ form.inline{display:inline}
           <td>
             {% if entree.is_addition %}<span class="badge ok">Ajout</span>{% elif entree.is_change %}<span class="badge non">Modification</span>{% elif entree.is_deletion %}<span class="badge danger">Suppression</span>{% endif %}
           </td>
-          <td>{{ entree.object_repr }} <span class="muted">({{ entree.content_type.model }})</span></td>
+          {# Les anciennes entrées contiennent le titre de la conversation : on ne l'affiche pas. #}
+          <td>{% if entree.content_type.model == 'conversation' or entree.content_type.model == 'message' %}n° {{ entree.object_id }}{% else %}{{ entree.object_repr }}{% endif %} <span class="muted">({{ entree.content_type.model }})</span></td>
           <td class="muted">{{ entree.get_change_message|default:"—" }}</td>
         </tr>
         {% empty %}
