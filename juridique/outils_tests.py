@@ -40,7 +40,7 @@ class IATestCase(TestCase):
         cache.clear()
         modele = mock.patch.object(rag_service, 'EmbeddingService').start()
         modele.return_value.generer_embedding.return_value = vecteur()
-        self.create = mock.patch.object(rag_service, 'OpenAI').start().return_value.chat.completions.create
+        self.create = mock.patch.object(rag_service, 'get_client').start().return_value.chat.completions.create
         self.create.return_value = reponse_ia('Réponse.')
         self.addCleanup(mock.patch.stopall)
         self.user = User.objects.create_user(username='a', email='a@example.com', password='x')

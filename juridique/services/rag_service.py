@@ -2,13 +2,13 @@ import hashlib
 import json
 import re
 from django.core.cache import cache
-from openai import OpenAI
 from django.conf import settings
 from pgvector.django import CosineDistance
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 from juridique.models import ChunkDocument, Conversation, Message, LogEchecRAG
+from .client_ia import get_client, place_ia
 from .embedding_service import EmbeddingService
 from .statuts_textes import FICHIERS_RETIRES, avertissement
 from .texte import normaliser
@@ -114,10 +114,7 @@ class ReponseVide(Exception):
 class RAGService:
     def __init__(self):
         self.embedding_service = EmbeddingService()
-        self.client = OpenAI(
-            api_key=settings.GROQ_API_KEY,
-            base_url="https://api.groq.com/openai/v1"
-        )
+        self.client = get_client()
         self.model = settings.GROQ_MODEL
         self.passages_envoyes = []  # textes de loi donnés à l'IA pour cette question
 
@@ -142,12 +139,13 @@ class RAGService:
             cached = cache.get(cache_key)
             if cached:
                 return cached
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[{"role": "user", "content": QUERY_EXPANSION_PROMPT.format(question=question)}],
-                max_tokens=200,
-                temperature=0.3,
-            )
+            with place_ia():
+                response = self.client.chat.completions.create(
+                    model=self.model,
+                    messages=[{"role": "user", "content": QUERY_EXPANSION_PROMPT.format(question=question)}],
+                    max_tokens=200,
+                    temperature=0.3,
+                )
             text = response.choices[0].message.content
             start = text.find('{')
             end = text.rfind('}') + 1
@@ -355,14 +353,15 @@ Analyse ces textes et réponds clairement à la question en citant les articles 
 
         messages_api = self._construire_messages(question, conversation)
         self._enregistrer_question(question, conversation)
-        response = self.client.chat.completions.create(
-            model=self.model,
-            messages=messages_api,
-            max_tokens=2000,
-            temperature=0.7,
-            top_p=0.9,
-            **self._options_modele(),
-        )
+        with place_ia():
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=messages_api,
+                max_tokens=2000,
+                temperature=0.7,
+                top_p=0.9,
+                **self._options_modele(),
+            )
         reponse_text = response.choices[0].message.content or ''
         if not reponse_text.strip():
             # Possible si la réflexion du modèle consomme toute la longueur permise.
@@ -381,22 +380,23 @@ Analyse ces textes et réponds clairement à la question en citant les articles 
         morceaux = []
         terminee = False
         try:
-            stream = self.client.chat.completions.create(
-                model=self.model,
-                messages=messages_api,
-                max_tokens=2000,
-                temperature=0.7,
-                top_p=0.9,
-                stream=True,
-                **self._options_modele(),
-            )
-            for chunk in stream:
-                if not chunk.choices:  # morceau technique (statistiques), sans texte
-                    continue
-                texte = chunk.choices[0].delta.content
-                if texte:
-                    morceaux.append(texte)
-                    yield f"data: {json.dumps({'text': texte})}\n\n"
+            with place_ia():
+                stream = self.client.chat.completions.create(
+                    model=self.model,
+                    messages=messages_api,
+                    max_tokens=2000,
+                    temperature=0.7,
+                    top_p=0.9,
+                    stream=True,
+                    **self._options_modele(),
+                )
+                for chunk in stream:
+                    if not chunk.choices:  # morceau technique (statistiques), sans texte
+                        continue
+                    texte = chunk.choices[0].delta.content
+                    if texte:
+                        morceaux.append(texte)
+                        yield f"data: {json.dumps({'text': texte})}\n\n"
             if not ''.join(morceaux).strip():
                 raise ReponseVide("L'IA a renvoyé une réponse vide")
 

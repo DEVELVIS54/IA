@@ -11,6 +11,7 @@ from django.utils.decorators import method_decorator
 from django.http import StreamingHttpResponse
 from django.utils import timezone
 from .models import Conversation, Message, FeedbackMessage, LogEchecRAG
+from .services.client_ia import IAOccupee
 from .services.rag_service import RAGService
 
 logger = logging.getLogger(__name__)
@@ -31,6 +32,16 @@ def _question_valide(question):
     if len(question) > QUESTION_MAX:
         return None, f'La question ne doit pas dépasser {QUESTION_MAX} caractères.'
     return question, None
+
+
+def _message_panne(exc, origine):
+    """Message pour l'utilisateur. L'erreur réelle est journalisée côté serveur : on ne
+    révèle jamais les détails techniques (clés, SDK...) au client."""
+    if isinstance(exc, IAOccupee):
+        logger.warning('IA occupée (%s) : toutes les places sont prises', origine)
+        return exc.message
+    logger.error('Erreur IA (%s)', origine, exc_info=exc)
+    return PANNE_IA
 
 
 def _conversation_pour(utilisateur, question, conversation_id):
@@ -125,13 +136,10 @@ class AskQuestionView(APIView):
                 'conversation_id': conversation.id,
                 'titre_conversation': conversation.titre
             })
-        except Exception:
-            # On journalise l'erreur réelle côté serveur, mais on ne révèle
-            # jamais les détails techniques (clés, SDK...) au client.
-            logger.exception('Erreur IA (ask)')
+        except Exception as exc:
             return Response(
                 # La question est gardée : l'identifiant permet de réessayer au même endroit.
-                {'erreur': PANNE_IA, 'conversation_id': conversation.id},
+                {'erreur': _message_panne(exc, 'ask'), 'conversation_id': conversation.id},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
@@ -159,13 +167,13 @@ class AskStreamView(APIView):
                 rag = RAGService()
                 # yield from : transmet la fermeture si l'utilisateur quitte la page.
                 yield from rag.repondre_stream(question, conversation)
-            except Exception:
-                logger.exception('Erreur IA (stream)')
+            except Exception as exc:
+                message = _message_panne(exc, 'stream')
                 # « done » donne la conversation où la question est gardée, pour réessayer dedans.
                 # Il part AVANT « erreur » : l'application mobile arrête de lire à « erreur »,
                 # et le site web lit les deux dans n'importe quel ordre.
                 yield f"data: {json.dumps({'done': True, 'conversation_id': conversation.id})}\n\n"
-                yield f"data: {json.dumps({'erreur': PANNE_IA})}\n\n"
+                yield f"data: {json.dumps({'erreur': message})}\n\n"
 
         response = StreamingHttpResponse(generer(), content_type='text/event-stream; charset=utf-8')
         response['Cache-Control'] = 'no-cache, no-store, must-revalidate'

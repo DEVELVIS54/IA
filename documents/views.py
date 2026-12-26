@@ -6,12 +6,11 @@ from rest_framework import status, generics
 from rest_framework.permissions import IsAuthenticated
 from django_ratelimit.decorators import ratelimit
 from django.utils.decorators import method_decorator
-from django.conf import settings
-from openai import OpenAI
 from pypdf import PdfReader
 from .models import DocumentUtilisateur
 from .serializers import DocumentUploadSerializer, DocumentSerializer
 from juridique.models import Conversation, Message
+from juridique.services.client_ia import IAOccupee, place_ia
 from juridique.services.rag_service import RAGService, _neutraliser_balises
 from juridique.services.statuts_textes import avertissement
 
@@ -157,24 +156,20 @@ class DocumentUploadView(APIView):
             chunks = rag._chercher_contexte(texte[:500])
             lois = rag._construire_contexte(chunks) if chunks else "Aucune loi trouvée automatiquement."
 
-            client = OpenAI(
-                api_key=settings.GROQ_API_KEY,
-                base_url="https://api.groq.com/openai/v1"
-            )
-
-            response = client.chat.completions.create(
-                model=settings.GROQ_MODEL,
-                messages=[
-                    {"role": "system", "content": SYSTEME_ANALYSE},
-                    {
-                        "role": "user",
-                        "content": ANALYSE_PROMPT.format(texte=_neutraliser_balises(texte),
-                                                         lois=_neutraliser_balises(lois))
-                    }
-                ],
-                max_tokens=3000,
-                temperature=0.3,
-            )
+            with place_ia():
+                response = rag.client.chat.completions.create(
+                    model=rag.model,
+                    messages=[
+                        {"role": "system", "content": SYSTEME_ANALYSE},
+                        {
+                            "role": "user",
+                            "content": ANALYSE_PROMPT.format(texte=_neutraliser_balises(texte),
+                                                             lois=_neutraliser_balises(lois))
+                        }
+                    ],
+                    max_tokens=3000,
+                    temperature=0.3,
+                )
 
             analyse = response.choices[0].message.content
             if analyse:
@@ -214,6 +209,11 @@ class DocumentUploadView(APIView):
             document.resultat_analyse = str(e)
             document.save()
             return Response({'erreur': str(e)}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+
+        except IAOccupee as e:
+            document.statut = 'erreur'
+            document.save()
+            return Response({'erreur': e.message}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
         except Exception:
             # Détails techniques journalisés côté serveur, jamais renvoyés au client.
