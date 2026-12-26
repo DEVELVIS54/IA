@@ -1,10 +1,12 @@
 import json
 import logging
 
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from .models import Conversation, Message
+from .models import Conversation, FeedbackMessage, Message
 from .outils_tests import IATestCase, User, morceau, reponse_ia
 from .services.rag_service import REPONSE_INTERROMPUE
 
@@ -190,3 +192,25 @@ class DemandeMalFormeeTests(QuestionTestCase):
         adresse = f"/api/messages/{Message.objects.get(role='assistant').id}/feedback/"
         self.assertEqual(self.poster(adresse, [1]).status_code, 400)
         self.assertEqual(self.poster(adresse, {'vote': 'positif', 'commentaire': 'a\x00b'}).status_code, 200)
+
+
+class OuvrirUneConversationTests(QuestionTestCase):
+    def conversation(self, nombre):
+        conversation = Conversation.objects.create(utilisateur=self.user)
+        messages = Message.objects.bulk_create(
+            Message(conversation=conversation, role=('user', 'assistant')[i % 2], contenu=f'm{i}')
+            for i in range(nombre))
+        FeedbackMessage.objects.create(message=messages[1], utilisateur=self.user, vote='positif')
+        return conversation
+
+    def requetes(self, nombre):
+        adresse = f'/api/conversations/{self.conversation(nombre).id}/messages/'
+        self.api.get(adresse)
+        with CaptureQueriesContext(connection) as requetes:
+            messages = self.api.get(adresse).data
+        self.assertEqual([m['contenu'] for m in messages], [f'm{i}' for i in range(nombre)])
+        self.assertEqual([m['feedback'] for m in messages[:3]], [None, 'positif', None])
+        return len(requetes)
+
+    def test_autant_de_requetes_pour_10_et_50_messages(self):
+        self.assertEqual(self.requetes(10), self.requetes(50))

@@ -133,7 +133,8 @@ class MessageListView(APIView):
     def get(self, request, pk):
         try:
             conversation = Conversation.objects.get(id=pk, utilisateur=request.user)
-            messages = conversation.messages.order_by('created_at')
+            # select_related : l'avis arrive avec le message, au lieu d'une requête par message.
+            messages = conversation.messages.select_related('feedback').order_by('created_at', 'id')
             data = [{
                 'id': m.id,
                 'role': m.role,
