@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 from django.core.cache import cache
 from openai import OpenAI
 from django.conf import settings
@@ -8,6 +9,7 @@ from django.db.models import Q
 from juridique.models import ChunkDocument, Message, LogEchecRAG
 from .embedding_service import EmbeddingService
 from .statuts_textes import FICHIERS_RETIRES, avertissement
+from .texte import normaliser
 
 SYSTEM_PROMPT = """Tu es FasoX IA — l'assistant juridique de référence au Burkina Faso, créé par SEBGO Elvis.
 
@@ -90,20 +92,15 @@ Question : {question}"""
 SIMILARITY_THRESHOLD = 0.30
 TOP_K = 8
 
-MOTS_CONV = [
-    'bonjour', 'bonsoir', 'salut', 'merci', 'au revoir', 'bonne journée',
-    'bonne nuit', 'comment vas', 'ça va', 'ok', 'super', 'parfait',
-    "d'accord", 'compris', 'très bien', 'bien reçu', 'entendu', 'bravo',
-    'aide-moi', 'aide moi', 'qui es-tu', 'qui es tu', 'présente-toi',
-    'developpeur', 'createur', 'qui ta', "qui t'a", 'comment tu',
-    'tu es quoi', 'keskon', 'il cest qui', 'il c\'est qui'
-]
+# Formules de politesse, en mots entiers, sans accents ni ponctuation (voir normaliser).
+FORMULES_POLITESSE = re.compile(
+    r"\b(bonjour|bonsoir|salut|merci|beaucoup|bien|au revoir|a bientot|"
+    r"bonne (journee|nuit|soiree)|ca va|comment (vas tu|tu vas|allez vous|ca va)|"
+    r"ok|super|parfait|d accord|compris|entendu|bravo|"
+    r"qui (es tu|t a cree|ta cree)|tu es (qui|quoi)|presente toi|aide moi)\b")
+# Petits mots qui n'ajoutent pas de question à une formule de politesse.
+MOTS_VIDES = {'a', 'toi', 'vous', 'et', 'tres', 'c', 'est', 'pour', 'moi', 'j', 'ai', 'tout', 'clair', 'aujourd', 'hui'}
 
-MOTS_HORS_CONTEXTE = [
-    'météo', 'cuisine', 'recette', 'sport', 'football', 'musique',
-    'film', 'cinéma', 'jeu', 'voyage', 'santé', 'médecin',
-    'programmation', 'crypto', 'bitcoin', 'blague', 'amour'
-]
 
 class RAGService:
     def __init__(self):
@@ -115,15 +112,16 @@ class RAGService:
         self.model = settings.GROQ_MODEL
         self.passages_envoyes = []  # textes de loi donnés à l'IA pour cette question
 
-    def _est_hors_contexte(self, question: str) -> bool:
-        q = question.lower()
-        return any(mot in q for mot in MOTS_HORS_CONTEXTE)
-
     def _est_conversationnel(self, question: str) -> bool:
-        q = question.lower().strip()
-        if len(question.split()) <= 4:
-            return True
-        return any(mot in q for mot in MOTS_CONV)
+        """Vrai seulement si, une fois la politesse retirée, il ne reste rien.
+
+        Dans le doute, on cherche dans les lois : une recherche inutile coûte 0,1 s, une
+        réponse sans texte de loi peut être fausse. Les sujets hors droit sont déclinés par
+        l'IA elle-même (consignes « QUESTION HORS DROIT »).
+        """
+        q = normaliser(question)
+        reste = set(FORMULES_POLITESSE.sub(' ', q).split()) - MOTS_VIDES
+        return bool(FORMULES_POLITESSE.search(q)) and not reste
 
     def _get_cache_key(self, question: str) -> str:
         # v7 : écarte les réponses mises en cache avant l'affichage du statut des lois.
@@ -267,7 +265,7 @@ class RAGService:
         messages_api = [{"role": "system", "content": SYSTEM_PROMPT}]
         if historique:
             messages_api += historique
-        if self._est_conversationnel(question) or self._est_hors_contexte(question):
+        if self._est_conversationnel(question):
             messages_api.append({"role": "user", "content": question})
             return messages_api
 
@@ -312,9 +310,7 @@ Analyse ces textes et réponds clairement à la question en citant les articles 
         # éléments privés de la conversation (ou des consignes injectées dans un document) :
         # la mettre en cache les servirait à d'autres utilisateurs.
         cache_key = None
-        if (not conversation.messages.exists()
-                and not self._est_conversationnel(question)
-                and not self._est_hors_contexte(question)):
+        if not conversation.messages.exists() and not self._est_conversationnel(question):
             cache_key = self._get_cache_key(question)
             cached = cache.get(cache_key)
             if cached:

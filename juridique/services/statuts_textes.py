@@ -9,9 +9,9 @@ la mention est AJOUTÉE entre parenthèses à la fin du titre, qui reste donc li
 N'écrire ici que des références vérifiées dans un texte officiel. En cas de doute : statut
 neutre (« à vérifier »).
 """
-import re
-import unicodedata
 from dataclasses import dataclass
+
+from .texte import normaliser
 
 
 @dataclass(frozen=True)
@@ -101,11 +101,6 @@ def appliquer_statuts() -> list:
     return modifies
 
 
-def _normaliser(texte: str) -> str:
-    texte = unicodedata.normalize('NFD', texte.lower())
-    return ' '.join(re.findall(r'[a-z0-9]+', ''.join(c for c in texte if not unicodedata.combining(c))))
-
-
 def avertissement(chunks: list, reponse: str) -> str:
     """Phrase à ajouter quand la réponse s'appuie sur un texte périmé sans le dire.
 
@@ -113,7 +108,7 @@ def avertissement(chunks: list, reponse: str) -> str:
     ce filet de sécurité ne dépend pas d'elle. On prévient si la réponse nomme ce texte, ou si
     elle cite un article sans dire de quel code et que ce texte est le mieux classé.
     """
-    texte = f' {_normaliser(reponse)} '  # espaces : on compare des mots entiers
+    texte = f' {normaliser(reponse)} '  # espaces : on compare des mots entiers
     article_sans_code = ' article' in texte and ' code ' not in texte
     phrases = []
     for rang, chunk in enumerate(chunks):
@@ -121,6 +116,6 @@ def avertissement(chunks: list, reponse: str) -> str:
         if not statut or not statut.avertissement or statut.avertissement in phrases:
             continue
         cite = any(f' {nom} ' in texte for nom in statut.noms) or (rang == 0 and article_sans_code)
-        if cite and _normaliser(statut.reference) not in texte:
+        if cite and normaliser(statut.reference) not in texte:
             phrases.append(statut.avertissement)
     return '\n\n⚠️ **Texte à vérifier :** ' + ' '.join(phrases) if phrases else ''
