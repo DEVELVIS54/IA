@@ -23,14 +23,49 @@ REPRISE_MAX = timedelta(hours=1)
 PANNE_IA = "Le service est momentanément indisponible. Réessayez dans un instant."
 
 
+def _corps(request):
+    """Corps JSON de la demande ; vide si ce n'est pas un objet ({...}), par exemple une liste."""
+    return request.data if isinstance(request.data, dict) else {}
+
+
+def _nettoyer(texte):
+    """Retire ce que PostgreSQL ne sait pas enregistrer : le caractère NUL et les moitiés
+    d'emoji isolées (« \\ud83d »), que JSON laisse passer."""
+    return texte.replace('\x00', '').encode('utf-8', 'ignore').decode().strip()
+
+
 def _question_valide(question):
     """Retourne (question nettoyée, erreur) : la question doit être une chaîne bornée."""
-    if not isinstance(question, str) or not question.strip():
+    if not isinstance(question, str):
         return None, 'La question est obligatoire.'
-    question = question.strip()
+    question = _nettoyer(question)
+    if not question:
+        return None, 'La question est obligatoire.'
     if len(question) > QUESTION_MAX:
         return None, f'La question ne doit pas dépasser {QUESTION_MAX} caractères.'
     return question, None
+
+
+def _identifiant_valide(valeur):
+    """Retourne (identifiant ou None, erreur). Accepte 12, "12" et l'absence de valeur."""
+    if valeur is None or valeur == '':
+        return None, None
+    if isinstance(valeur, str) and valeur.isascii() and valeur.isdigit() and len(valeur) < 19:
+        return int(valeur), None
+    # bool est un entier en Python : sans ce test, true ouvrirait la conversation n° 1.
+    if isinstance(valeur, int) and not isinstance(valeur, bool):
+        return valeur, None
+    return None, 'Conversation invalide.'
+
+
+def _lire_demande(request):
+    """Retourne (question, conversation_id, erreur), pour /ask/ et /ask/stream/."""
+    corps = _corps(request)
+    question, erreur = _question_valide(corps.get('question'))
+    if erreur:
+        return None, None, erreur
+    conversation_id, erreur = _identifiant_valide(corps.get('conversation_id'))
+    return question, conversation_id, erreur
 
 
 def _message_panne(exc, origine):
@@ -50,7 +85,7 @@ def _conversation_pour(utilisateur, question, conversation_id):
     cette même question. L'application mobile renvoie en effet la question à /ask/ quand le
     flux échoue, sans avoir retenu la conversation : chaque panne en créait une de plus.
     """
-    if conversation_id:
+    if conversation_id is not None:
         return Conversation.objects.get(id=conversation_id, utilisateur=utilisateur)
     derniere = (
         Conversation.objects
@@ -115,9 +150,7 @@ class AskQuestionView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        question, erreur = _question_valide(request.data.get('question'))
-        conversation_id = request.data.get('conversation_id')
-
+        question, conversation_id, erreur = _lire_demande(request)
         if erreur:
             return Response({'erreur': erreur}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -147,9 +180,7 @@ class AskStreamView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        question, erreur = _question_valide(request.data.get('question'))
-        conversation_id = request.data.get('conversation_id')
-
+        question, conversation_id, erreur = _lire_demande(request)
         if erreur:
             return Response({'erreur': erreur}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -185,8 +216,8 @@ class FeedbackView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, message_id):
-        vote = request.data.get('vote')
-        commentaire = request.data.get('commentaire', '')
+        vote = _corps(request).get('vote')
+        commentaire = _corps(request).get('commentaire', '')
 
         if vote not in ['positif', 'negatif']:
             return Response({'erreur': 'Vote invalide.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -210,7 +241,7 @@ class FeedbackView(APIView):
             defaults={
                 'utilisateur': request.user,
                 'vote': vote,
-                'commentaire': commentaire
+                'commentaire': _nettoyer(commentaire)
             }
         )
         return Response({'status': 'ok', 'vote': vote})

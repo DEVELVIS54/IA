@@ -145,3 +145,48 @@ class QuestionJamaisPerdueTests(QuestionTestCase):
         self.create.return_value = supprime()
         self.assertTrue(lire_flux(self.flux())[-1].get('done'))
         self.assertEqual(Message.objects.count(), 0)
+
+
+class DemandeMalFormeeTests(QuestionTestCase):
+    def poster(self, adresse, corps):
+        return self.api.post(adresse, corps, format='json')
+
+    def test_identifiant_ou_corps_invalide(self):
+        for adresse in ('/api/ask/', '/api/ask/stream/'):
+            for numero in ('abc', [1], {}, [], True, False, 1.5, '²', '-1'):
+                with self.subTest(adresse=adresse, numero=numero):
+                    r = self.poster(adresse, {'question': QUESTION, 'conversation_id': numero})
+                    self.assertEqual(r.status_code, 400)
+                    self.assertIn('erreur', r.data)
+            for corps in ([], [{'question': QUESTION}], 'texte', 12):
+                with self.subTest(adresse=adresse, corps=corps):
+                    self.assertEqual(self.poster(adresse, corps).status_code, 400)
+        self.assertFalse(Conversation.objects.exists())
+
+    def test_identifiant_accepte_en_nombre_ou_en_texte(self):
+        conversation = Conversation.objects.create(utilisateur=self.user)
+        for numero in (conversation.id, str(conversation.id)):
+            r = self.ask(f'Question {numero!r} ?', conversation_id=numero)
+            self.assertEqual((r.status_code, r.data['conversation_id']), (200, conversation.id))
+
+    def test_absence_d_identifiant_ouvre_une_conversation(self):
+        # L'application mobile envoie null.
+        self.assertEqual(self.ask(conversation_id=None).status_code, 200)
+
+    def test_identifiant_inconnu_ou_enorme(self):
+        for numero in (0, 999999, 10 ** 30):
+            self.assertEqual(self.ask(conversation_id=numero).status_code, 404)
+
+    def test_caracteres_non_enregistrables_retires(self):
+        # json.dumps écrit \\u0000 et \\ud83d, comme le ferait un client.
+        corps = json.dumps({'question': 'Quel\x00 est le \ud83d taux ?'})
+        r = self.api.post('/api/ask/', corps, content_type='application/json')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(Message.objects.first().contenu, 'Quel est le  taux ?')
+        self.assertEqual(self.ask('\x00').status_code, 400)
+
+    def test_avis_mal_forme(self):
+        self.ask()
+        adresse = f"/api/messages/{Message.objects.get(role='assistant').id}/feedback/"
+        self.assertEqual(self.poster(adresse, [1]).status_code, 400)
+        self.assertEqual(self.poster(adresse, {'vote': 'positif', 'commentaire': 'a\x00b'}).status_code, 200)
