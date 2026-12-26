@@ -11,7 +11,9 @@ from .models import DocumentUtilisateur
 from .serializers import DocumentUploadSerializer, DocumentSerializer
 from juridique.models import Conversation, Message
 from juridique.services.client_ia import IAOccupee, place_ia
-from juridique.services.rag_service import RAGService, _neutraliser_balises
+from juridique.services.rag_service import (
+    DOCUMENT_MAX, ENVOI_MAX, MARQUEUR_DOCUMENT, PASSAGES_AVEC_DOCUMENT, RAGService, _neutraliser_balises,
+)
 from juridique.services.statuts_textes import avertissement
 
 logger = logging.getLogger(__name__)
@@ -153,8 +155,12 @@ class DocumentUploadView(APIView):
 
             # RAG — chercher les lois pertinentes dans le contexte du document
             rag = RAGService()
-            chunks = rag._chercher_contexte(texte[:500])
+            chunks = rag._reranker_chunks(rag._chercher_contexte(texte[:500]))[:PASSAGES_AVEC_DOCUMENT]
             lois = rag._construire_contexte(chunks) if chunks else "Aucune loi trouvée automatiquement."
+            texte_sur = _neutraliser_balises(texte)
+            # Le document passe d'abord ; les lois prennent la place qui reste.
+            lois = _neutraliser_balises(lois)[
+                :ENVOI_MAX - len(SYSTEME_ANALYSE) - len(ANALYSE_PROMPT) - len(texte_sur)]
 
             with place_ia():
                 response = rag.client.chat.completions.create(
@@ -163,8 +169,7 @@ class DocumentUploadView(APIView):
                         {"role": "system", "content": SYSTEME_ANALYSE},
                         {
                             "role": "user",
-                            "content": ANALYSE_PROMPT.format(texte=_neutraliser_balises(texte),
-                                                             lois=_neutraliser_balises(lois))
+                            "content": ANALYSE_PROMPT.format(texte=texte_sur, lois=lois)
                         }
                     ],
                     max_tokens=3000,
@@ -185,7 +190,7 @@ class DocumentUploadView(APIView):
             Message.objects.create(
                 conversation=conversation,
                 role='user',
-                contenu=f"Analyse ce document : {fichier.name}\n\n[CONTENU DU DOCUMENT]\n{texte[:3000]}"
+                contenu=f"Analyse ce document : {fichier.name}\n\n{MARQUEUR_DOCUMENT}\n{texte[:3000]}"
             )
             Message.objects.create(
                 conversation=conversation,
@@ -194,7 +199,7 @@ class DocumentUploadView(APIView):
             )
 
             document.resultat_analyse = analyse
-            document.texte_extrait = texte[:5000]
+            document.texte_extrait = texte[:DOCUMENT_MAX]
             document.conversation = conversation
             document.statut = 'analyse'
             document.save()

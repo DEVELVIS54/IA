@@ -24,7 +24,8 @@ class SecuriteRAGTests(TestCase):
     def setUp(self):
         cache.clear()
         # Ni modèle d'embedding ni appel réseau pendant les tests.
-        mock.patch.object(rag_service, 'EmbeddingService').start()
+        mock.patch.object(rag_service, 'EmbeddingService').start(
+            ).return_value.generer_embedding.return_value = [0.1] * 768
         self.create = mock.patch.object(rag_service, 'get_client').start().return_value.chat.completions.create
         self.addCleanup(mock.patch.stopall)
         self.a = User.objects.create_user(username='a', email='a@example.com', password='x')
