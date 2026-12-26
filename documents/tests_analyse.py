@@ -13,6 +13,7 @@ from rest_framework.test import APIClient
 
 from juridique.models import Conversation
 from juridique.outils_tests import IATestCase, reponse_ia
+from juridique.services.rag_service import ENVOI_MAX
 
 from .models import DocumentUtilisateur
 
@@ -128,12 +129,15 @@ class DireLaVeriteTests(AnalyseTestCase):
         self.assertEqual(DocumentUtilisateur.objects.get().statut, 'erreur')
 
     def test_soixante_pages_avertissement_en_tete(self):
+        for i in range(8):
+            self.texte_de_loi(contenu=f'Article {i} ' + 'mot ' * 1200)
         for pages in (['page courte'] * 60, ['clause ' * 300] * 60):
             reponse = self.envoyer(pdf(*pages))
             self.assertTrue(reponse.data['resultat_analyse'].startswith('⚠️ **Document long'))
             self.assertIn('Sur 60 page(s)', reponse.data['resultat_analyse'])
             self.assertEqual((reponse.data['pages_total'], reponse.data['analyse_partielle']), (60, True))
             self.assertIn('à 60 non fournies', self.envoye())
+            self.assertLessEqual(len(self.envoye()), ENVOI_MAX)
 
     @override_settings(GROQ_MODEL='openai/gpt-oss-120b', GROQ_REASONING_EFFORT='low')
     def test_reflexion_reduite_comme_dans_le_chat(self):
