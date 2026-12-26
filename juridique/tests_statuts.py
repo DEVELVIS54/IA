@@ -95,6 +95,27 @@ class StatutDansLesReponsesTests(IATestCase):
         self.assertIn('025-2018/AN', flux)
         self.assertIn('025-2018/AN', self.conversation.messages.last().contenu)
 
+    def test_utilisateur_prevenu_meme_si_la_reponse_est_coupee(self):
+        def coupe():
+            yield morceau("L'article 450 du Code pénal prévoit")
+            raise RuntimeError('coupure')
+
+        # L'IA tombe en panne au milieu : l'avertissement est affiché et enregistré.
+        self.create.return_value = coupe()
+        recus = []
+        with self.assertRaises(RuntimeError):
+            for evenement in self.rag().repondre_stream(QUESTION, self.conversation):
+                recus.append(evenement)
+        self.assertIn('025-2018/AN', recus[-1])
+        self.assertEqual(self.conversation.messages.last().contenu.count('025-2018/AN'), 1)
+
+        # L'utilisateur ferme l'onglet : l'avertissement est dans la réponse gardée.
+        self.create.return_value = coupe()
+        flux = self.rag().repondre_stream(QUESTION, self.conversation)
+        next(flux)
+        flux.close()
+        self.assertEqual(self.conversation.messages.last().contenu.count('025-2018/AN'), 1)
+
     def test_pas_de_doublon_si_l_ia_a_prevenu(self):
         texte = "Attention, le Code pénal de 1996 est abrogé par la loi 025-2018/AN. Article 450…"
         self.create.return_value = reponse_ia(texte)

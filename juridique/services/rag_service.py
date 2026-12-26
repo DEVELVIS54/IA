@@ -482,11 +482,19 @@ Analyse ces textes et réponds clairement à la question en citant les articles 
                 morceaux.append(rappel)
                 yield f"data: {json.dumps({'text': rappel})}\n\n"
             terminee = True
+        except Exception:
+            # Le début déjà affiché peut citer une loi abrogée : prévenir même en cas de panne.
+            rappel = avertissement(self.passages_envoyes, ''.join(morceaux))
+            if rappel:
+                morceaux.append(rappel)
+                yield f"data: {json.dumps({'text': rappel})}\n\n"
+            raise
         finally:
             # Exécuté aussi si l'IA coupe au milieu ou si l'utilisateur ferme l'onglet.
             reponse = ''.join(morceaux)
             if reponse.strip():
-                self._enregistrer_reponse(
-                    reponse if terminee else reponse + REPONSE_INTERROMPUE, conversation)
+                if not terminee:
+                    reponse += avertissement(self.passages_envoyes, reponse) + REPONSE_INTERROMPUE
+                self._enregistrer_reponse(reponse, conversation)
 
         yield f"data: {json.dumps({'done': True, 'conversation_id': conversation.id})}\n\n"
