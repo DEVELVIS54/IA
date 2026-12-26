@@ -68,6 +68,19 @@ class QuotaAnalysesTests(AnalyseTestCase):
         self.assertEqual(self.create.call_count, 10)
         self.assertEqual(DocumentUtilisateur.objects.count(), 10)
 
+    def test_panne_de_l_ia_non_decomptee(self):
+        self.create.side_effect = RuntimeError('panne')
+        for _ in range(12):
+            self.assertEqual(self.envoyer().status_code, 503)
+        self.create.side_effect = None
+        self.assertEqual(self.envoyer().status_code, 200)
+
+    def test_analyse_vide_decomptee(self):
+        self.create.return_value = reponse_ia('')  # l'IA a travaillé : l'essai a coûté
+        for _ in range(10):
+            self.assertEqual(self.envoyer().status_code, 503)
+        self.assertIn(self.envoyer().status_code, REFUS)
+
     def test_fichiers_refuses_non_decomptes_mais_limites(self):
         for _ in range(12):
             self.assertEqual(self.envoyer(b'texte', 'lettre.txt').status_code, 400)

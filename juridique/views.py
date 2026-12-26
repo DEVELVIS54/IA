@@ -11,7 +11,7 @@ from django.utils import timezone
 from . import quotas
 from .models import Conversation, Message, FeedbackMessage, LogEchecRAG
 from .services.client_ia import IAOccupee
-from .services.rag_service import RAGService
+from .services.rag_service import RAGService, ReponseVide
 
 logger = logging.getLogger(__name__)
 
@@ -155,7 +155,7 @@ class AskQuestionView(APIView):
         if erreur:
             return Response({'erreur': erreur}, status=status.HTTP_400_BAD_REQUEST)
 
-        quotas.compter(request, quotas.QUESTIONS)
+        essai = quotas.compter(request, quotas.QUESTIONS)
         try:
             conversation = _conversation_pour(request.user, question, conversation_id)
         except Conversation.DoesNotExist:
@@ -170,6 +170,8 @@ class AskQuestionView(APIView):
                 'titre_conversation': conversation.titre
             })
         except Exception as exc:
+            if not isinstance(exc, ReponseVide):  # réponse vide : l'IA a travaillé, l'essai a coûté
+                quotas.rendre(essai)
             return Response(
                 # La question est gardée : l'identifiant permet de réessayer au même endroit.
                 {'erreur': _message_panne(exc, 'ask'), 'conversation_id': conversation.id},
@@ -185,13 +187,14 @@ class AskStreamView(APIView):
         if erreur:
             return Response({'erreur': erreur}, status=status.HTTP_400_BAD_REQUEST)
 
-        quotas.compter(request, quotas.QUESTIONS)
+        essai = quotas.compter(request, quotas.QUESTIONS)
         try:
             conversation = _conversation_pour(request.user, question, conversation_id)
         except Conversation.DoesNotExist:
             return Response({'erreur': 'Conversation introuvable.'}, status=status.HTTP_404_NOT_FOUND)
 
         def generer():
+            rag = None
             try:
                 yield f"data: {json.dumps({'ping': True})}\n\n"
                 rag = RAGService()
@@ -199,6 +202,8 @@ class AskStreamView(APIView):
                 yield from rag.repondre_stream(question, conversation)
             except Exception as exc:
                 message = _message_panne(exc, 'stream')
+                if not isinstance(exc, ReponseVide) and not (rag and rag.reponse_commencee):
+                    quotas.rendre(essai)
                 # « done » donne la conversation où la question est gardée, pour réessayer dedans.
                 # Il part AVANT « erreur » : l'application mobile arrête de lire à « erreur »,
                 # et le site web lit les deux dans n'importe quel ordre.

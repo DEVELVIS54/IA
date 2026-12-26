@@ -15,7 +15,7 @@ from juridique import quotas
 from juridique.models import Conversation, Message
 from juridique.services.client_ia import IAOccupee, place_ia
 from juridique.services.rag_service import (
-    DOCUMENT_MAX, ENVOI_MAX, MARQUEUR_DOCUMENT, PASSAGES_AVEC_DOCUMENT, RAGService, ReponseVide,
+    ENVOI_MAX, MARQUEUR_DOCUMENT, PASSAGES_AVEC_DOCUMENT, RAGService, ReponseVide, couper_document,
     _neutraliser_balises,
 )
 from juridique.services.statuts_textes import avertissement
@@ -162,12 +162,13 @@ class DocumentUploadView(APIView):
             statut='en_attente'
         )
 
+        essai = None
         try:
             extrait = self._extraire_texte(fichier)
             texte = extrait.texte
 
             # Le fichier est lisible : c'est maintenant que l'analyse coûte.
-            quotas.compter(request, quotas.ANALYSES)
+            essai = quotas.compter(request, quotas.ANALYSES)
 
             # RAG — chercher les lois pertinentes dans le contexte du document
             rag = RAGService()
@@ -193,6 +194,7 @@ class DocumentUploadView(APIView):
                     **rag._options_modele(),
                 )
 
+            essai = None  # l'IA a répondu : l'essai a coûté, il ne sera pas rendu
             analyse = (response.choices[0].message.content or '').strip()
             if not analyse:
                 raise ReponseVide("L'IA a renvoyé une analyse vide")
@@ -219,7 +221,7 @@ class DocumentUploadView(APIView):
                 )
 
                 document.resultat_analyse = analyse
-                document.texte_extrait = texte[:DOCUMENT_MAX]
+                document.texte_extrait = couper_document(texte)
                 document.conversation = conversation
                 document.statut = 'analyse'
                 document.save()
@@ -238,11 +240,15 @@ class DocumentUploadView(APIView):
             return self._echec(document, str(e), status.HTTP_422_UNPROCESSABLE_ENTITY)
 
         except IAOccupee as e:
+            if essai:
+                quotas.rendre(essai)
             return self._echec(document, e.message, status.HTTP_503_SERVICE_UNAVAILABLE)
 
         except Exception:
             # Détails techniques journalisés côté serveur, jamais renvoyés au client.
             logger.exception('Erreur analyse document')
+            if essai:
+                quotas.rendre(essai)
             return self._echec(document, "L'analyse a échoué. Réessayez dans un instant.",
                                status.HTTP_503_SERVICE_UNAVAILABLE)
 
