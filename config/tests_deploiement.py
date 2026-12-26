@@ -4,11 +4,16 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 from django.conf import settings
-from django.test import SimpleTestCase
+from django.core.mail import EmailMessage
+from django.test import SimpleTestCase, override_settings
+
+from authentification.brevo import BrevoBackend
 
 RACINE = Path(settings.BASE_DIR)
 
@@ -68,6 +73,26 @@ class DonneesPersonnellesTests(SimpleTestCase):
         self.assertTrue(ignore('.env'))
         self.assertFalse(ignore('media/documents_juridiques/nouvelle_loi.pdf'))
         self.assertFalse(ignore('.env.example'))
+
+
+class EmailsSansCleTests(SimpleTestCase):
+    """Un lien de réinitialisation vaut un mot de passe : il ne doit pas finir dans les journaux."""
+    def backend(self, **variables):
+        env = {k: v for k, v in os.environ.items() if k != 'RENDER'}
+        r = subprocess.run([sys.executable, '-c', 'from config import settings; print(settings.EMAIL_BACKEND)'],
+                           cwd=RACINE, capture_output=True, text=True,
+                           env={**env, 'BREVO_API_KEY': '', 'DEBUG': 'True', **variables})
+        return r.stdout.strip()
+
+    def test_console_sur_un_pc_mais_jamais_en_ligne(self):
+        self.assertIn('console', self.backend())
+        self.assertEqual(self.backend(RENDER='true'), 'authentification.brevo.BrevoBackend')
+
+    @override_settings(BREVO_API_KEY='')
+    def test_sans_cle_l_envoi_echoue_sans_rien_transmettre(self):
+        with mock.patch('authentification.brevo.requests.post') as post, self.assertRaises(RuntimeError):
+            BrevoBackend().send_messages([EmailMessage('Sujet', 'lien secret', to=['awa@example.com'])])
+        post.assert_not_called()
 
 
 class BuildTests(SimpleTestCase):

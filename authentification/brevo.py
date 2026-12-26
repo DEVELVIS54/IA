@@ -16,6 +16,8 @@ URL = 'https://api.brevo.com/v3/smtp/email'
 
 class BrevoBackend(BaseEmailBackend):
     def send_messages(self, email_messages):
+        if not settings.BREVO_API_KEY:
+            raise RuntimeError('BREVO_API_KEY absente : aucun email envoyé')
         envoyes = 0
         for msg in email_messages:
             html = next((c for c, t in getattr(msg, 'alternatives', []) if t == 'text/html'), None)

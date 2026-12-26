@@ -251,11 +251,12 @@ else:
 
 # ── EMAILS (vérification d'adresse, mot de passe oublié) ─────────────────────
 # En ligne : API HTTP de Brevo (le SMTP sortant est bloqué sur les services gratuits de Render).
-# Sans BREVO_API_KEY : les emails s'affichent dans la console (développement).
+# Sans BREVO_API_KEY : sur un PC, les emails s'affichent dans la console. Pas en ligne : le lien
+# de réinitialisation serait lisible dans les journaux. L'envoi échoue alors, avec une erreur claire.
 BREVO_API_KEY = config('BREVO_API_KEY', default='')
 DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='no-reply@fasox.local')
 EMAIL_FROM_NAME = config('EMAIL_FROM_NAME', default='FasoX IA')
-EMAIL_BACKEND = ('authentification.brevo.BrevoBackend' if BREVO_API_KEY
+EMAIL_BACKEND = ('authentification.brevo.BrevoBackend' if BREVO_API_KEY or SUR_RENDER
                  else 'django.core.mail.backends.console.EmailBackend')
 # Lien « Ouvrir FasoX IA » des emails et des pages de confirmation.
 FRONTEND_URL = config('FRONTEND_URL', default='https://develvis54.github.io/fasox-ia-web/')
