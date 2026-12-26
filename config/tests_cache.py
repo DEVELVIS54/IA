@@ -1,4 +1,5 @@
 """FX-06 : les compteurs de sécurité rangés dans le cache en base doivent être exacts et durer."""
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
@@ -44,16 +45,33 @@ class CacheEnBaseTests(TestCase):
 
 
 class ConcurrenceTests(TransactionTestCase):
-    def test_120_requetes_simultanees_limite_30(self):
-        cache.clear()
-        requete = SimpleNamespace(method='POST', user=SimpleNamespace(pk=1))
+    def en_meme_temps(self, action, tours=15, fils=8):
+        """Les fils partent ensemble à chaque tour : sans cela, ils se croisent rarement et un
+        compteur faux paraîtrait juste."""
+        depart = threading.Barrier(fils, timeout=20)
 
-        def essai(_):
+        def travail(_):
             try:
-                return is_ratelimited(requete, group='test', key='user', rate='30/h', increment=True)
+                resultats = []
+                for _ in range(tours):
+                    depart.wait()
+                    resultats.append(action())
+                return resultats
             finally:
                 connections.close_all()
 
-        with ThreadPoolExecutor(8) as pool:
-            refus = list(pool.map(essai, range(120)))
+        with ThreadPoolExecutor(fils) as pool:
+            return [r for resultats in pool.map(travail, range(fils)) for r in resultats]
+
+    def test_aucun_ajout_perdu(self):
+        cache.clear()
+        cache.set('compteur', 0, 900)
+        self.en_meme_temps(lambda: cache.incr('compteur'))
+        self.assertEqual(cache.get('compteur'), 120)
+
+    def test_120_requetes_simultanees_limite_30(self):
+        cache.clear()
+        requete = SimpleNamespace(method='POST', user=SimpleNamespace(pk=1))
+        refus = self.en_meme_temps(
+            lambda: is_ratelimited(requete, group='test', key='user', rate='30/h', increment=True))
         self.assertEqual(refus.count(False), 30)
