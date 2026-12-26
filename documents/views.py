@@ -283,8 +283,9 @@ class DocumentUploadView(APIView):
         pages_lues = 0
         for i in range(min(pages_total, PAGES_MAX)):
             pages_lues = i + 1
-            # Le caractère NUL, invisible, est refusé par PostgreSQL.
-            texte_page = (reader.pages[i].extract_text() or '').replace('\x00', '')
+            # Le caractère NUL et les moitiés d'emoji isolées, invisibles, sont refusés par PostgreSQL.
+            texte_page = ((reader.pages[i].extract_text() or '').replace('\x00', '')
+                          .encode('utf-8', 'ignore').decode())
             if texte_page.strip():
                 parties.append(f"[Page {i+1}]\n{texte_page}")
                 total += len(texte_page)

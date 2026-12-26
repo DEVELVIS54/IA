@@ -107,8 +107,8 @@ class DireLaVeriteTests(AnalyseTestCase):
         self.assertEqual(reponse.status_code, 422)
         self.assertIn('scanné', reponse.data['erreur'])
 
-    def test_caractere_nul_retire(self):
-        with mock.patch('pypdf.PageObject.extract_text', return_value='Loyer\x00 75000 F'):
+    def test_caracteres_refuses_par_la_base_retires(self):
+        with mock.patch('pypdf.PageObject.extract_text', return_value='Loyer\x00\ud83d 75000 F'):
             self.assertEqual(self.envoyer().status_code, 200)
         self.assertIn('Loyer 75000 F', DocumentUtilisateur.objects.get().texte_extrait)
 
