@@ -111,8 +111,8 @@ REST_FRAMEWORK = {
         'rest_framework.permissions.IsAuthenticated',
     ),
     'DEFAULT_THROTTLE_CLASSES': [
-        'rest_framework.throttling.AnonRateThrottle',
-        'rest_framework.throttling.UserRateThrottle',
+        'config.limites.LimiteAnonyme',
+        'config.limites.LimiteUtilisateur',
     ],
     'DEFAULT_THROTTLE_RATES': {
         'anon': '20/hour',
@@ -121,7 +121,8 @@ REST_FRAMEWORK = {
         'login_ip': '20/minute',    # par adresse IP, tous comptes confondus
         # Par adresse IP. Au Burkina, tout un quartier ou une école peut partager la même :
         # ces limites arrêtent un robot, pas une classe qui s'inscrit.
-        'inscription': '20/hour',
+        'inscription': '20/hour',         # comptes réellement créés
+        'essais_inscription': '60/hour',  # toutes les demandes, même refusées
         'email': '20/hour',         # mot de passe oublié, renvoi du lien
         'emails_jour': '60/day',    # ces trois pages réunies (quota gratuit de Brevo : 300 par jour)
         'renouvellement': '120/hour',

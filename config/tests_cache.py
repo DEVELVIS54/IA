@@ -6,9 +6,11 @@ from types import SimpleNamespace
 from django.conf import settings
 from django.core.cache import cache
 from django.db import connection, connections
-from django.test import TestCase, TransactionTestCase
+from django.test import RequestFactory, TestCase, TransactionTestCase
 from django.utils import timezone
 from django_ratelimit.core import is_ratelimited
+
+from authentification.views import InscriptionRateThrottle
 
 
 def _expiration(cle):
@@ -68,6 +70,14 @@ class ConcurrenceTests(TransactionTestCase):
         cache.set('compteur', 0, 900)
         self.en_meme_temps(lambda: cache.incr('compteur'))
         self.assertEqual(cache.get('compteur'), 120)
+
+    def test_limites_de_l_api_exactes(self):
+        # Même défaut, autre compteur : DRF laissait passer 38 inscriptions au lieu de 20.
+        cache.clear()
+        requete = RequestFactory().post('/', REMOTE_ADDR='41.0.0.1')
+        requete.user = None
+        accords = self.en_meme_temps(lambda: InscriptionRateThrottle().allow_request(requete, None), tours=5)
+        self.assertEqual(accords.count(True), 20)
 
     def test_120_requetes_simultanees_limite_30(self):
         cache.clear()

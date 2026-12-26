@@ -9,12 +9,13 @@ from django.views.decorators.csrf import csrf_protect
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from .antibruteforce import compter, debloquer, empreinte
+from config.limites import LimiteAnonyme
+
 from .emails import envoyer_reinitialisation, envoyer_verification
 from .serializers import (ChangePasswordSerializer, CustomTokenObtainPairSerializer, EmailSerializer,
                           InscriptionSerializer, RenouvellementSerializer, UserSerializer,
@@ -53,24 +54,30 @@ def _envoi_autorise(user):
 
 # Limites par adresse IP (valeurs dans settings.DEFAULT_THROTTLE_RATES). Chaque classe a son
 # « scope », donc son propre compteur : sans lui, elles partageaient celui des visiteurs anonymes.
-class InscriptionRateThrottle(AnonRateThrottle):
+class InscriptionRateThrottle(LimiteAnonyme):
     scope = 'inscription'
 
 
-class EmailRateThrottle(AnonRateThrottle):
+class EssaisInscriptionThrottle(LimiteAnonyme):
+    """Toutes les demandes d'inscription, même refusées : freine un robot qui chercherait quels
+    emails ont déjà un compte."""
+    scope = 'essais_inscription'
+
+
+class EmailRateThrottle(LimiteAnonyme):
     scope = 'email'
 
 
-class EmailsJourThrottle(AnonRateThrottle):
+class EmailsJourThrottle(LimiteAnonyme):
     """Plafond commun à toutes les pages qui envoient un email."""
     scope = 'emails_jour'
 
 
-class RenouvellementRateThrottle(AnonRateThrottle):
+class RenouvellementRateThrottle(LimiteAnonyme):
     scope = 'renouvellement'
 
 
-class LoginRateThrottle(AnonRateThrottle):
+class LoginRateThrottle(LimiteAnonyme):
     """Par adresse IP ET par compte : deux voisins de réseau mobile ne se gênent pas."""
     scope = 'login'
 
@@ -79,7 +86,7 @@ class LoginRateThrottle(AnonRateThrottle):
         return empreinte(super().get_ident(request), email)
 
 
-class LoginIPRateThrottle(AnonRateThrottle):
+class LoginIPRateThrottle(LimiteAnonyme):
     """Par adresse IP seule : arrête un robot qui essaie beaucoup de comptes."""
     scope = 'login_ip'
 
@@ -89,12 +96,16 @@ class InscriptionView(APIView):
     permission_classes = [AllowAny]
     # Sans cette ligne, un visiteur connecté échappait à la limite (elle ne vise que les anonymes).
     authentication_classes = []
-    throttle_classes = [InscriptionRateThrottle, EmailsJourThrottle]
+    throttle_classes = [EssaisInscriptionThrottle]
 
     def post(self, request):
         serializer = InscriptionSerializer(data=request.data)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        # Comptées ici, et non à l'entrée : un mot de passe refusé ne prend la place de personne.
+        for limite in (InscriptionRateThrottle(), EmailsJourThrottle()):
+            if not limite.allow_request(request, self):
+                self.throttled(request, limite.wait())
         user = serializer.save()
         envoi_ok = envoyer_verification(request, user)
         return Response({

@@ -1,6 +1,5 @@
 """FX-03 : chaque action publique a son propre compteur."""
 import re
-import time
 
 from django.contrib.auth import get_user_model
 from django.core import mail
@@ -44,6 +43,21 @@ class CompteursSeparesTests(BaseAPITestCase):
                  for i in range(21)]
         self.assertEqual(codes, [201] * 20 + [429])
 
+    def test_les_inscriptions_refusees_ne_bloquent_pas_les_autres(self):
+        for i in range(25):
+            self.assertEqual(self.poster('inscription', email=f'e{i}@example.com', password='12345678').status_code, 400)
+        self.assertEqual(self.poster('inscription', email='awa@example.com', password=MDP).status_code, 201)
+        # … mais un robot ne peut pas essayer sans fin.
+        codes = [self.poster('inscription', email='awa@example.com', password=MDP).status_code for _ in range(35)]
+        self.assertEqual(codes, [400] * 34 + [429])
+
+    def test_l_attente_annoncee_est_juste(self):
+        for _ in range(60):
+            self.poster('inscription', email='x', password='x')
+        r = self.poster('inscription', email='awa@example.com', password=MDP)
+        self.assertEqual(r.status_code, 429)
+        self.assertTrue(3500 < int(r['Retry-After']) <= 3600, r['Retry-After'])
+
     def test_limite_aussi_un_utilisateur_connecte(self):
         # Avec un jeton valide, l'ancienne limite « anonyme » ne s'appliquait plus du tout.
         jeton = str(RefreshToken.for_user(self.creer()).access_token)
@@ -54,7 +68,7 @@ class CompteursSeparesTests(BaseAPITestCase):
     def test_emails_plafonnes_par_jour_et_par_adresse(self):
         # Trois portes envoient des emails : elles partagent un plafond, pour qu'une seule
         # adresse ne puisse pas vider le quota gratuit de Brevo (300 emails par jour).
-        cache.set('throttle_emails_jour_41.0.0.1', [time.time()] * 60, 86400)
+        cache.set('throttle_emails_jour_41.0.0.1', 60, 86400)
         for route in ('inscription', 'mot-de-passe-oublie', 'renvoyer-verification'):
             self.assertEqual(self.poster(route, email='c@example.com', password=MDP).status_code, 429, route)
         self.assertEqual(self.poster('inscription', ip='41.0.0.2', email='c@example.com', password=MDP).status_code, 201)
