@@ -15,7 +15,7 @@ User = get_user_model()
 MDP = 'Motdepasse!2026'
 
 
-class BaseAPI(TestCase):
+class BaseAPITestCase(TestCase):
     """Petit client : self.poster('connexion', email=..., ip='41.0.0.1')."""
     def setUp(self):
         cache.clear()
@@ -31,7 +31,7 @@ class BaseAPI(TestCase):
 
 
 @tests_rapides
-class CompteursSeparesTests(BaseAPI):
+class CompteursSeparesTests(BaseAPITestCase):
     def test_renouvellements_ne_bloquent_ni_l_inscription_ni_le_suivant(self):
         refresh = str(RefreshToken.for_user(self.creer()))
         for _ in range(20):
@@ -61,7 +61,7 @@ class CompteursSeparesTests(BaseAPI):
 
 
 @tests_rapides
-class EmailsParDestinataireTests(BaseAPI):
+class EmailsParDestinataireTests(BaseAPITestCase):
     """FX-04 : noyer la boîte de quelqu'un ne doit pas être possible, même avec beaucoup d'adresses."""
     def test_dix_demandes_depuis_dix_adresses_trois_emails(self):
         self.creer()

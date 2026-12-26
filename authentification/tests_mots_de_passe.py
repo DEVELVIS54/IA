@@ -5,12 +5,12 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from config.outils_tests import tests_rapides
 
-from .tests_limites import MDP, BaseAPI, User
+from .tests_limites import MDP, BaseAPITestCase, User
 from .tokens import reset_token
 
 
 @tests_rapides
-class ReglesMotDePasseTests(BaseAPI):
+class ReglesMotDePasseTests(BaseAPITestCase):
     FAIBLES = {'12345678': 'courant', 'password': 'courant', '918273645546': 'numérique'}
 
     def connexion(self, mdp, email='awa@example.com'):

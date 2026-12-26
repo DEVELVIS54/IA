@@ -7,11 +7,11 @@ from django.core.cache import cache
 from rest_framework_simplejwt.tokens import RefreshToken
 from config.outils_tests import tests_rapides
 
-from .tests_limites import MDP, BaseAPI, User
+from .tests_limites import MDP, BaseAPITestCase, User
 
 
 @tests_rapides
-class EmailUniqueTests(BaseAPI):
+class EmailUniqueTests(BaseAPITestCase):
     def test_inscription_enregistre_en_minuscules(self):
         r = self.poster('inscription', email=' Awa@Example.COM ', password=MDP)
         self.assertEqual((r.status_code, r.data['email']), (201, 'awa@example.com'))
@@ -49,7 +49,7 @@ class EmailUniqueTests(BaseAPI):
 
 
 @tests_rapides
-class EntreesInvalidesTests(BaseAPI):
+class EntreesInvalidesTests(BaseAPITestCase):
     """FX-10 : une valeur inattendue donne un refus propre, jamais une erreur 500."""
     def test_jamais_500(self):
         self.api.raise_request_exception = False
@@ -98,7 +98,7 @@ class EntreesInvalidesTests(BaseAPI):
 
 
 @tests_rapides
-class ConnexionEtJetonsTests(BaseAPI):
+class ConnexionEtJetonsTests(BaseAPITestCase):
     """FX-11 : dernière connexion exacte, et nouveaux jetons après un changement de mot de passe."""
     def test_derniere_connexion_remplie_par_l_api(self):
         user = self.creer()

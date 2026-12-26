@@ -11,7 +11,7 @@ from django.utils.http import urlsafe_base64_encode
 from config.outils_tests import tests_rapides
 
 from . import antibruteforce
-from .tests_limites import MDP, BaseAPI
+from .tests_limites import MDP, BaseAPITestCase
 from .tokens import reset_token
 
 VICTIME, ATTAQUANT, NOUVELLE = '41.0.0.1', '197.0.0.1', '160.0.0.1'
@@ -69,7 +69,7 @@ class ScenariosVerrou:
 
 
 @tests_rapides
-class VerrouAPITests(ScenariosVerrou, BaseAPI):
+class VerrouAPITests(ScenariosVerrou, BaseAPITestCase):
     def setUp(self):
         super().setUp()
         self.compte = self.creer()
@@ -96,7 +96,7 @@ class VerrouAPITests(ScenariosVerrou, BaseAPI):
 
 
 @tests_rapides
-class VerrouAdminTests(ScenariosVerrou, BaseAPI):
+class VerrouAdminTests(ScenariosVerrou, BaseAPITestCase):
     def setUp(self):
         super().setUp()
         self.compte = self.creer(is_staff=True, is_superuser=True)
