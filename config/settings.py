@@ -106,6 +106,12 @@ REST_FRAMEWORK = {
         'anon': '20/hour',
         'user': '200/hour',
         'login': '5/minute',
+        # Par adresse IP. Au Burkina, tout un quartier ou une école peut partager la même :
+        # ces limites arrêtent un robot, pas une classe qui s'inscrit.
+        'inscription': '20/hour',
+        'email': '20/hour',         # mot de passe oublié, renvoi du lien
+        'emails_jour': '60/day',    # ces trois pages réunies (quota gratuit de Brevo : 300 par jour)
+        'renouvellement': '120/hour',
     },
     # X-Forwarded-For est réécrit ou supprimé par AdresseReelleMiddleware : il ne contient
     # jamais plus d'une adresse, la vraie.

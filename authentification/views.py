@@ -11,7 +11,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
-from rest_framework_simplejwt.views import TokenObtainPairView
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from .emails import envoyer_reinitialisation, envoyer_verification
 from .serializers import (ChangePasswordSerializer, CustomTokenObtainPairSerializer,
@@ -36,13 +36,23 @@ def _revoquer_sessions(user):
 MSG_ENVOI_GENERIQUE = "Si un compte existe avec cette adresse, un email vient d'être envoyé."
 
 
+# Limites par adresse IP (valeurs dans settings.DEFAULT_THROTTLE_RATES). Chaque classe a son
+# « scope », donc son propre compteur : sans lui, elles partageaient celui des visiteurs anonymes.
 class InscriptionRateThrottle(AnonRateThrottle):
-    rate = '5/hour'
+    scope = 'inscription'
 
 
 class EmailRateThrottle(AnonRateThrottle):
     scope = 'email'
-    rate = '5/hour'
+
+
+class EmailsJourThrottle(AnonRateThrottle):
+    """Plafond commun à toutes les pages qui envoient un email."""
+    scope = 'emails_jour'
+
+
+class RenouvellementRateThrottle(AnonRateThrottle):
+    scope = 'renouvellement'
 
 
 class LoginRateThrottle(AnonRateThrottle):
@@ -52,7 +62,9 @@ class LoginRateThrottle(AnonRateThrottle):
 class InscriptionView(APIView):
     """Crée le compte (email non vérifié) et envoie le lien d'activation. Pas de jeton : il faut d'abord confirmer l'email."""
     permission_classes = [AllowAny]
-    throttle_classes = [InscriptionRateThrottle]
+    # Sans cette ligne, un visiteur connecté échappait à la limite (elle ne vise que les anonymes).
+    authentication_classes = []
+    throttle_classes = [InscriptionRateThrottle, EmailsJourThrottle]
 
     def post(self, request):
         serializer = InscriptionSerializer(data=request.data)
@@ -71,7 +83,7 @@ class InscriptionView(APIView):
 class RenvoyerVerificationView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
-    throttle_classes = [EmailRateThrottle]
+    throttle_classes = [EmailRateThrottle, EmailsJourThrottle]
 
     def post(self, request):
         email = (request.data.get('email') or '').strip()
@@ -84,7 +96,7 @@ class RenvoyerVerificationView(APIView):
 class MotDePasseOublieView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
-    throttle_classes = [EmailRateThrottle]
+    throttle_classes = [EmailRateThrottle, EmailsJourThrottle]
 
     def post(self, request):
         email = (request.data.get('email') or '').strip()
@@ -160,6 +172,10 @@ def reinitialiser_mot_de_passe(request):
 class CustomTokenObtainPairView(TokenObtainPairView):
     throttle_classes = [LoginRateThrottle]
     serializer_class = CustomTokenObtainPairSerializer
+
+
+class RenouvellementView(TokenRefreshView):
+    throttle_classes = [RenouvellementRateThrottle]
 
 
 class MeView(APIView):
