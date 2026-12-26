@@ -117,3 +117,27 @@ class BuildTests(SimpleTestCase):
             (source / 'model_fr.onnx').write_bytes(b'contenu de model_fr.onnX')
             self.assertNotEqual(lancer(), 0)
             self.assertEqual([f.name for f in modele.glob('model_fr*')], [])
+
+
+class ModeEmploiTests(SimpleTestCase):
+    """FX-16 : .env.example cite toutes les variables lues, sans aucun secret."""
+    def test_env_example_complet_et_sans_secret(self):
+        brut = (RACINE / '.env.example').read_bytes()
+        self.assertFalse(brut.startswith(b'\xef\xbb\xbf'), 'BOM : la première variable serait illisible')
+        exemple = brut.decode('utf-8')
+        lues = set()
+        for dossier in ('config', 'authentification', 'juridique', 'documents'):
+            for f in (RACINE / dossier).rglob('*.py'):
+                if not f.name.startswith('tests'):
+                    lues |= set(re.findall(r"(?:config|environ\.get|getenv)\(\s*'([A-Z_]+)'", f.read_text(encoding='utf-8')))
+        self.assertIn('GROQ_API_KEY', lues)
+        manquantes = [v for v in sorted(lues) if not re.search(rf'^#? ?{v}\b', exemple, re.M)]
+        self.assertEqual(manquantes, [])
+        for secret in ('SECRET_KEY', 'DB_PASSWORD', 'GROQ_API_KEY', 'BREVO_API_KEY', 'DJANGO_SUPERUSER_PASSWORD'):
+            self.assertRegex(exemple, rf'(?m)^#? ?{secret}=\s*(#.*)?$')
+
+    def test_mode_d_emploi_a_jour(self):
+        texte = lire('DEPLOIEMENT.md')
+        for mot in ('Neon', 'ci.yml', 'Rollback', '.env.example'):
+            self.assertIn(mot, texte)
+        self.assertNotIn('fasox-ia-db', texte)
