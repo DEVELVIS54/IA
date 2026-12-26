@@ -1,6 +1,10 @@
 """FX-12 à FX-16 : les fichiers de mise en ligne gardent leurs protections."""
+import hashlib
+import os
 import re
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 from django.conf import settings
@@ -64,3 +68,52 @@ class DonneesPersonnellesTests(SimpleTestCase):
         self.assertTrue(ignore('.env'))
         self.assertFalse(ignore('media/documents_juridiques/nouvelle_loi.pdf'))
         self.assertFalse(ignore('.env.example'))
+
+
+class BuildTests(SimpleTestCase):
+    """FX-13 : le modèle téléchargé est vérifié, la base n'est touchée qu'après les contrôles."""
+    def test_ordre_du_build(self):
+        build = lire('build.sh')
+        etapes = ['requirements-render.txt', 'telecharger_modele.sh', 'check --deploy', 'CREATE EXTENSION',
+                  'migrate', 'charger_corpus', 'flushexpiredtokens', 'clearsessions']
+        positions = [build.find(e) for e in etapes]
+        self.assertNotIn(-1, positions)
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn('set -o errexit', build)
+
+    def test_scripts_en_fins_de_ligne_linux(self):
+        for nom in ('build.sh', 'telecharger_modele.sh'):
+            self.assertNotIn(b'\r', (RACINE / nom).read_bytes(), nom)
+
+    def test_modele_modifie_d_un_octet_arrete_le_build(self):
+        bash = shutil.which('bash')
+        if not bash or 'system32' in bash.lower() or 'windowsapps' in bash.lower():
+            self.skipTest('bash absent (sous Windows, lancer les tests depuis Git Bash)')
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            source, modele = d / 'source', d / 'modele'
+            source.mkdir()
+            # Le vrai script, avec les empreintes de trois petits fichiers au lieu des 177 Mo.
+            script = lire('telecharger_modele.sh')
+            for nom in ('model_fr.onnx', 'vocab_map.npy', 'sentencepiece.bpe.model'):
+                (source / nom).write_bytes(b'contenu de ' + nom.encode())
+                script, n = re.subn(rf'\n[0-9a-f]{{64}} {re.escape(nom)}\n',
+                                    f'\n{hashlib.sha256((source / nom).read_bytes()).hexdigest()} {nom}\n', script)
+                self.assertEqual(n, 1)
+            (d / 'script.sh').write_bytes(script.encode())
+
+            def lancer():
+                return subprocess.run([bash, 'script.sh'], cwd=d, capture_output=True, text=True, env={
+                    **os.environ, 'EMBEDDING_MODEL_DIR': 'modele', 'MODELE_BASE_URL': source.as_uri()}).returncode
+
+            self.assertEqual(lancer(), 0)
+            self.assertEqual(len(list(modele.iterdir())), 3)
+            # Fichier abîmé sur le disque : retéléchargé, donc réparé.
+            (modele / 'model_fr.onnx').write_bytes(b'x')
+            self.assertEqual(lancer(), 0)
+            self.assertEqual((modele / 'model_fr.onnx').read_bytes(), b'contenu de model_fr.onnx')
+            # Fichier remplacé à la source : build arrêté, rien n'est gardé.
+            (modele / 'model_fr.onnx').unlink()
+            (source / 'model_fr.onnx').write_bytes(b'contenu de model_fr.onnX')
+            self.assertNotEqual(lancer(), 0)
+            self.assertEqual([f.name for f in modele.glob('model_fr*')], [])
