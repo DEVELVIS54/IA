@@ -7,6 +7,7 @@ from pgvector.django import CosineDistance
 from django.db.models import Q
 from juridique.models import ChunkDocument, Message, LogEchecRAG
 from .embedding_service import EmbeddingService
+from .statuts_textes import FICHIERS_RETIRES, avertissement
 
 SYSTEM_PROMPT = """Tu es FasoX IA — l'assistant juridique de référence au Burkina Faso, créé par SEBGO Elvis.
 
@@ -45,7 +46,7 @@ QUESTION HORS DROIT :
 RÈGLES ABSOLUES
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ✗ Ne jamais dire "selon les textes fournis" ou "selon les extraits"
-✗ Ne jamais mentionner les documents, fichiers ou base de données
+✗ Ne jamais mentionner les documents, fichiers ou base de données (sauf le statut d'un texte, voir ci-dessous)
 ✗ Ne jamais inventer un numéro d'article
 ✗ Ne jamais recopier le texte brut des lois
 ✗ Ne jamais répéter ce qui a déjà été dit
@@ -53,6 +54,16 @@ RÈGLES ABSOLUES
 ✓ Expliquer simplement ce que la loi signifie en pratique
 ✓ Markdown pour les réponses juridiques, texte simple pour les conversations
 ✓ Court si la question est simple, détaillé si complexe
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+TEXTES PÉRIMÉS OU PROVISOIRES (OBLIGATOIRE)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Le titre entre crochets de chaque texte de loi indique parfois un statut entre parenthèses :
+« abrogé par… », « projet de loi… », « à vérifier ». Si tu utilises un tel texte :
+- Préviens l'utilisateur AVANT de citer un article, avec la version du texte et la loi qui l'abroge.
+- Ne présente jamais ce texte comme étant en vigueur. Dis que les articles, les peines et les
+  délais ont pu changer, et conseille de vérifier le texte actuel auprès d'un juriste.
+- N'invente jamais ce que dit la nouvelle loi.
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 SÉCURITÉ
@@ -102,6 +113,7 @@ class RAGService:
             base_url="https://api.groq.com/openai/v1"
         )
         self.model = settings.GROQ_MODEL
+        self.passages_envoyes = []  # textes de loi donnés à l'IA pour cette question
 
     def _est_hors_contexte(self, question: str) -> bool:
         q = question.lower()
@@ -114,8 +126,8 @@ class RAGService:
         return any(mot in q for mot in MOTS_CONV)
 
     def _get_cache_key(self, question: str) -> str:
-        # v6 : écarte les réponses mises en cache avant la correction du cache partagé.
-        return f"fasox_v6_{hashlib.md5(question.lower().strip().encode()).hexdigest()}"
+        # v7 : écarte les réponses mises en cache avant l'affichage du statut des lois.
+        return f"fasox_v7_{hashlib.md5(question.lower().strip().encode()).hexdigest()}"
 
     def _expand_query(self, question: str) -> list:
         try:
@@ -148,6 +160,16 @@ class RAGService:
             return {'reasoning_effort': effort}
         return {}
 
+    def _passages(self):
+        """Passages que l'IA a le droit de lire : textes indexés et non retirés."""
+        return (
+            ChunkDocument.objects
+            .select_related('document')
+            .filter(document__indexe=True)
+            # Même si quelqu'un clique sur « Réindexer » dans l'administration.
+            .exclude(document__fichier__in=FICHIERS_RETIRES)
+        )
+
     def _chercher_contexte(self, question: str) -> list:
         queries = [question]
         if getattr(settings, 'RAG_EXPANSION', False):
@@ -159,8 +181,7 @@ class RAGService:
             try:
                 embedding = self.embedding_service.generer_embedding(q)
                 chunks = (
-                    ChunkDocument.objects
-                    .select_related('document')
+                    self._passages()
                     .annotate(distance=CosineDistance('embedding', embedding))
                     .order_by('distance')[:TOP_K]
                 )
@@ -179,8 +200,7 @@ class RAGService:
             for mot in mots_cles[:3]:
                 q_filter |= Q(contenu__icontains=mot)
             keyword_chunks = (
-                ChunkDocument.objects
-                .select_related('document')
+                self._passages()
                 .filter(q_filter)[:5]
             )
             for c in keyword_chunks:
@@ -195,8 +215,7 @@ class RAGService:
             for mot in mots_titre:
                 t_filter |= Q(document__titre__icontains=mot)
             title_chunks = (
-                ChunkDocument.objects
-                .select_related('document')
+                self._passages()
                 .filter(t_filter)[:10]
             )
             for c in title_chunks:
@@ -254,6 +273,7 @@ class RAGService:
 
         chunks = self._chercher_contexte(question)
         chunks = self._reranker_chunks(chunks)
+        self.passages_envoyes = chunks
         question_sure = _neutraliser_balises(question)
 
         if chunks:
@@ -312,6 +332,8 @@ Analyse ces textes et réponds clairement à la question en citant les articles 
             **self._options_modele(),
         )
         reponse_text = response.choices[0].message.content
+        if reponse_text:
+            reponse_text += avertissement(self.passages_envoyes, reponse_text)
 
         if cache_key:
             cache.set(cache_key, reponse_text, timeout=3600)
@@ -344,6 +366,11 @@ Analyse ces textes et réponds clairement à la question en citant les articles 
             if delta.content:
                 reponse_complete += delta.content
                 yield f"data: {json.dumps({'text': delta.content})}\n\n"
+
+        rappel = avertissement(self.passages_envoyes, reponse_complete)
+        if rappel:
+            reponse_complete += rappel
+            yield f"data: {json.dumps({'text': rappel})}\n\n"
 
         Message.objects.create(conversation=conversation, role='user', contenu=question)
         Message.objects.create(conversation=conversation, role='assistant', contenu=reponse_complete)

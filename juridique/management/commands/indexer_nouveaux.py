@@ -13,7 +13,8 @@ from juridique.services.embedding_service import EmbeddingService
 
 NOUVEAUX = [
     ('documents_juridiques/Constitution_Burkina_Faso.pdf', 'Constitution du Burkina Faso', 'constitution'),
-    ('documents_juridiques/Code_du_Travail_2008.pdf', 'Code du Travail 2008', 'code_travail'),
+    # Code_du_Travail_2008.pdf n'est PAS le code de 2008 (déjà dans le corpus) mais 2 pages de la
+    # loi de 2004, abrogée : ne pas le remettre. Voir services/statuts_textes.py.
 ]
 
 
