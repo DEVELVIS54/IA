@@ -6,10 +6,9 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status, generics
 from rest_framework.permissions import IsAuthenticated
-from django_ratelimit.decorators import ratelimit
-from django.utils.decorators import method_decorator
 from django.http import StreamingHttpResponse
 from django.utils import timezone
+from . import quotas
 from .models import Conversation, Message, FeedbackMessage, LogEchecRAG
 from .services.client_ia import IAOccupee
 from .services.rag_service import RAGService
@@ -115,7 +114,6 @@ class MessageListView(APIView):
 class AskQuestionView(APIView):
     permission_classes = [IsAuthenticated]
 
-    @method_decorator(ratelimit(key='user', rate='30/h', block=True))
     def post(self, request):
         question, erreur = _question_valide(request.data.get('question'))
         conversation_id = request.data.get('conversation_id')
@@ -123,6 +121,7 @@ class AskQuestionView(APIView):
         if erreur:
             return Response({'erreur': erreur}, status=status.HTTP_400_BAD_REQUEST)
 
+        quotas.compter(request, quotas.QUESTIONS)
         try:
             conversation = _conversation_pour(request.user, question, conversation_id)
         except Conversation.DoesNotExist:
@@ -147,8 +146,6 @@ class AskQuestionView(APIView):
 class AskStreamView(APIView):
     permission_classes = [IsAuthenticated]
 
-    # Même limite que /ask/ : sans elle, le flux permettait de contourner le quota d'appels IA.
-    @method_decorator(ratelimit(key='user', rate='30/h', block=True))
     def post(self, request):
         question, erreur = _question_valide(request.data.get('question'))
         conversation_id = request.data.get('conversation_id')
@@ -156,6 +153,7 @@ class AskStreamView(APIView):
         if erreur:
             return Response({'erreur': erreur}, status=status.HTTP_400_BAD_REQUEST)
 
+        quotas.compter(request, quotas.QUESTIONS)
         try:
             conversation = _conversation_pour(request.user, question, conversation_id)
         except Conversation.DoesNotExist:
