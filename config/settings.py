@@ -16,6 +16,10 @@ RENDER_EXTERNAL_HOSTNAME = os.environ.get('RENDER_EXTERNAL_HOSTNAME')
 if RENDER_EXTERNAL_HOSTNAME and RENDER_EXTERNAL_HOSTNAME not in ALLOWED_HOSTS:
     ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
 
+# Render définit la variable RENDER. Elle dit si l'on peut croire l'en-tête CF-Connecting-IP
+# (config/middleware.py) ; ne pas la définir ailleurs.
+SUR_RENDER = bool(os.environ.get('RENDER'))
+
 INSTALLED_APPS = [
     'django.contrib.admin',
     'django.contrib.auth',
@@ -34,6 +38,8 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # En premier : toutes les limites par adresse dépendent de lui.
+    'config.middleware.AdresseReelleMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'corsheaders.middleware.CorsMiddleware',
@@ -85,7 +91,19 @@ else:
 
 AUTH_USER_MODEL = 'authentification.User'
 
+# Règles vérifiées par validate_password() : inscription, changement et réinitialisation.
+# Sans cette liste, la fonction était bien appelée mais acceptait tout.
+AUTH_PASSWORD_VALIDATORS = [
+    {'NAME': f'django.contrib.auth.password_validation.{regle}'} for regle in (
+        'UserAttributeSimilarityValidator',  # trop proche de l'adresse email
+        'MinimumLengthValidator',            # moins de 8 caractères
+        'CommonPasswordValidator',           # parmi les 20 000 plus utilisés au monde
+        'NumericPasswordValidator',          # que des chiffres
+    )
+]
+
 REST_FRAMEWORK = {
+    'EXCEPTION_HANDLER': 'config.erreurs.gerer_erreur',
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'rest_framework_simplejwt.authentication.JWTAuthentication',
     ),
@@ -99,18 +117,30 @@ REST_FRAMEWORK = {
     'DEFAULT_THROTTLE_RATES': {
         'anon': '20/hour',
         'user': '200/hour',
-        'login': '5/minute',
+        'login': '5/minute',        # par adresse IP et par compte
+        'login_ip': '20/minute',    # par adresse IP, tous comptes confondus
+        # Par adresse IP. Au Burkina, tout un quartier ou une école peut partager la même :
+        # ces limites arrêtent un robot, pas une classe qui s'inscrit.
+        'inscription': '20/hour',
+        'email': '20/hour',         # mot de passe oublié, renvoi du lien
+        'emails_jour': '60/day',    # ces trois pages réunies (quota gratuit de Brevo : 300 par jour)
+        'renouvellement': '120/hour',
     },
-    # Render met l'application derrière un proxy : sans ceci, tous les visiteurs anonymes
-    # partagent la même adresse IP (le proxy) et se bloquent mutuellement.
-    'NUM_PROXIES': None if DEBUG else 1,
+    # X-Forwarded-For est réécrit ou supprimé par AdresseReelleMiddleware : il ne contient
+    # jamais plus d'une adresse, la vraie.
+    'NUM_PROXIES': 1,
 }
 
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(hours=1),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=30),
     'ROTATE_REFRESH_TOKENS': True,
+    # Laisser False tant que les applis n'enregistrent pas le jeton renouvelé : l'appli mobile garde
+    # l'ancien, et chaque onglet du site a le sien. Refuser l'ancien les déconnecterait (FX-42, FX-43).
     'BLACKLIST_AFTER_ROTATION': False,
+    # Ne pas activer CHECK_REVOKE_TOKEN tel quel (FX-44) : un jeton déjà émis n'a pas l'information
+    # attendue, et le renouvellement recopie ce manque. L'accès répondrait 401 sans fin alors que
+    # le renouvellement répond 200 : l'utilisateur resterait coincé sans être renvoyé à la connexion.
     'ALGORITHM': 'HS256',
     'AUTH_HEADER_TYPES': ('Bearer',),
 }
@@ -207,9 +237,12 @@ if REDIS_URL:
 else:
     CACHES = {
         'default': {
-            'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
+            # Cache en base de Django, avec des compteurs exacts (voir config/cache.py).
+            'BACKEND': 'config.cache.CacheBaseCompteursExacts',
             'LOCATION': 'fasox_cache',
             'TIMEOUT': 3600,
+            # 300 par défaut : au-delà, Django effaçait des verrous de sécurité encore valables.
+            'OPTIONS': {'MAX_ENTRIES': 10000},
         }
     }
     # django-ratelimit préfère Redis/Memcached ; le cache en base convient pour une démo.

@@ -3,8 +3,10 @@ import re
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.core.cache import cache
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from rest_framework.test import APIClient
+
+from config.outils_tests import tests_rapides
 
 from .tokens import reset_token, verification_token
 
@@ -17,8 +19,7 @@ def _lien(corps):
     return m.group(1)
 
 
-@override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
-                   CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}})
+@tests_rapides
 class VerificationEmailTests(TestCase):
     def setUp(self):
         cache.clear()
@@ -80,8 +81,7 @@ class VerificationEmailTests(TestCase):
         self.assertFalse(u.email_verifie)
 
 
-@override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
-                   CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}})
+@tests_rapides
 class MotDePasseOublieTests(TestCase):
     def setUp(self):
         cache.clear()
@@ -142,7 +142,7 @@ class MotDePasseOublieTests(TestCase):
 
 # Verrou anti-force brute PAR COMPTE (complète la limite par IP du throttle DRF).
 # On teste au niveau du sérialiseur pour isoler le verrou de la limite par IP.
-@override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}})
+@tests_rapides
 class ForceBruteTests(TestCase):
     def setUp(self):
         from .serializers import CustomTokenObtainPairSerializer
@@ -176,7 +176,7 @@ class ForceBruteTests(TestCase):
 
 
 # Même verrou PAR COMPTE sur le formulaire de connexion de l'administration Django.
-@override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}})
+@tests_rapides
 class ForceBruteAdminTests(TestCase):
     def setUp(self):
         from django.contrib import admin

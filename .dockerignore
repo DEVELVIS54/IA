@@ -1,0 +1,31 @@
+# Tout ce qui est listé ici n'entre jamais dans l'image Docker.
+# Secrets
+.env
+.env.*
+**/*.pem
+**/*.key
+
+# Historique Git (il contient d'anciens secrets) et outils
+.git
+.github
+.vscode
+.idea
+
+# Environnements Python locaux et fichiers générés
+env
+venv
+.venv
+**/__pycache__
+**/*.pyc
+staticfiles
+modele_onnx
+
+# Fichiers des utilisateurs et sauvegardes
+media/documents_utilisateurs
+**/*.dump
+**/*.dump.enc
+
+# Inutile à l'exécution
+Dockerfile
+docker-compose*.yml
+*.md

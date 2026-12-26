@@ -1,0 +1,96 @@
+# Vérifie chaque pull request et chaque push sur master. Gratuit : le dépôt est public.
+# Pour l'instant, Render déploie SANS attendre ce résultat (render.yaml : autoDeployTrigger: commit).
+# Quand cette vérification aura été verte sur master, passer render.yaml à « checksPass ».
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+# Le robot n'a que le droit de lire le code.
+permissions:
+  contents: read
+
+# Un nouveau push sur la même branche annule la vérification précédente, devenue inutile.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.13.18" # garder la même valeur que dans render.yaml
+
+jobs:
+  tests:
+    name: Tests Django
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      db:
+        image: pgvector/pgvector:pg17 # mettre la version majeure affichée dans la console Neon
+        env:
+          POSTGRES_PASSWORD: ci # base jetable, détruite à la fin : ce n'est pas un secret
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:ci@127.0.0.1:5432/postgres
+      SECRET_KEY: cle-jetable-reservee-a-la-ci-jamais-en-production-0123456789
+      DEBUG: "False"
+      GROQ_API_KEY: factice
+      ALLOWED_HOSTS: localhost,127.0.0.1,testserver
+      CORS_ALLOWED_ORIGINS: https://develvis54.github.io
+    steps:
+      # Actions épinglées par empreinte de commit : une étiquette comme @v7 peut être déplacée, pas une empreinte.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements-render.txt
+      - name: Installer les dépendances de production
+        run: pip install -r requirements-render.txt
+      # template1 est le modèle copié pour toute nouvelle base, donc aussi pour la base de test.
+      - name: Activer pgvector
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS vector'
+          psql "${DATABASE_URL%/postgres}/template1" -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS vector'
+      - name: Réglages de production
+        run: python manage.py check --deploy --fail-level ERROR
+      - name: Aucune migration oubliée
+        run: python manage.py makemigrations --check --dry-run
+      - name: Migrations et corpus sur une base vide (comme build.sh)
+        run: |
+          python manage.py migrate --noinput
+          python manage.py createcachetable
+          python manage.py charger_corpus
+          python manage.py collectstatic --noinput
+      - name: Tests
+        env:
+          # Avec DEBUG=False, l'application renvoie toute requête http vers https (301), ce que les
+          # tests ne suivent pas. Les réglages de production sont vérifiés par les étapes ci-dessus.
+          DEBUG: "True"
+        run: python manage.py test --noinput
+
+  dependances:
+    name: Failles connues (information)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      # continue-on-error est mis sur l'ÉTAPE et non sur le job : le job reste vert, donc une faille
+      # publiée cette nuit n'empêche pas de déployer une correction urgente.
+      - name: pip-audit
+        continue-on-error: true
+        run: |
+          pip install pip-audit==2.10.1
+          pip-audit -r requirements-render.txt --desc off
