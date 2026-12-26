@@ -1,6 +1,6 @@
 from juridique.models import Conversation, Message
 from juridique.outils_tests import IATestCase, reponse_ia
-from juridique.services.rag_service import ENVOI_MAX, _neutraliser_balises
+from juridique.services.rag_service import DOCUMENT_MAX, ENVOI_MAX, _neutraliser_balises, couper_document
 
 from .models import DocumentUtilisateur
 
@@ -60,6 +60,22 @@ class QuestionDeSuiviTests(IATestCase):
         for i in range(5):
             self.rag().repondre(f'Question {i} ' + 'a' * 1900, conversation)
         self.assertLessEqual(len(self.envoye()), ENVOI_MAX)
+
+    def test_l_ia_sait_que_le_document_est_coupe(self):
+        self.lier_document('y' * 11000 + CLAUSE)
+        self.rag().repondre('Quelle est la pénalité ?', self.conversation)
+        self.assertNotIn(CLAUSE, self.envoye())
+        self.assertEqual(self.envoye().count("LA SUITE DU DOCUMENT N'EST PAS FOURNIE"), 1)
+
+    def test_document_entier_non_signale_comme_coupe(self):
+        self.lier_document()
+        self.rag().repondre('Quelle est la pénalité ?', self.conversation)
+        self.assertNotIn("N'EST PAS FOURNIE", self.envoye())
+
+    def test_couper_deux_fois_ne_change_rien(self):
+        # Coupé à l'enregistrement, puis à l'envoi.
+        coupe = couper_document('y' * 11000)
+        self.assertEqual((len(coupe), couper_document(coupe)), (DOCUMENT_MAX, coupe))
 
     def test_document_d_une_autre_conversation_jamais_envoye(self):
         self.lier_document()
