@@ -92,6 +92,7 @@ else:
 AUTH_USER_MODEL = 'authentification.User'
 
 REST_FRAMEWORK = {
+    'EXCEPTION_HANDLER': 'config.erreurs.gerer_erreur',
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'rest_framework_simplejwt.authentication.JWTAuthentication',
     ),
