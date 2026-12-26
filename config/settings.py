@@ -207,9 +207,12 @@ if REDIS_URL:
 else:
     CACHES = {
         'default': {
-            'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
+            # Cache en base de Django, avec des compteurs exacts (voir config/cache.py).
+            'BACKEND': 'config.cache.CacheBaseCompteursExacts',
             'LOCATION': 'fasox_cache',
             'TIMEOUT': 3600,
+            # 300 par défaut : au-delà, Django effaçait des verrous de sécurité encore valables.
+            'OPTIONS': {'MAX_ENTRIES': 10000},
         }
     }
     # django-ratelimit préfère Redis/Memcached ; le cache en base convient pour une démo.
