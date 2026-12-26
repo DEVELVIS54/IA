@@ -34,7 +34,6 @@
 
 ## Notes
 
-- `.github/workflows/deploy.yml` (déploiement SSH sur le VPS) ne se lance plus au push.
 - Plan Free : l'API s'endort après 15 min sans visite (réveil ~1 min). Pas de ping configuré,
   pour garder les 750 h gratuites du compte Render pour EASY CV et le site immobilier.
 - Les PDF envoyés par les utilisateurs sont effacés à chaque redémarrage (disque éphémère).

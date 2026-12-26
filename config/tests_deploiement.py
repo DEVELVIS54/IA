@@ -24,3 +24,21 @@ class RenderTests(SimpleTestCase):
 
     def test_deploiement_a_chaque_commit_tant_que_la_ci_n_est_pas_verte(self):
         self.assertIn('\n    autoDeployTrigger: commit\n', lire('render.yaml'))
+
+
+class GitHubTests(SimpleTestCase):
+    def test_l_ancien_deploiement_par_mot_de_passe_a_disparu(self):
+        self.assertFalse((RACINE / '.github/workflows/deploy.yml').exists())
+
+    def test_ci_sans_droit_d_ecriture_ni_action_modifiable(self):
+        ci = lire('.github/workflows/ci.yml')
+        self.assertRegex(ci, r'\npermissions:\n  contents: read\n')
+        actions = re.findall(r'uses: (\S+)', ci)
+        self.assertTrue(actions)
+        for action in actions:  # une étiquette (@v7) peut être déplacée, pas une empreinte
+            self.assertRegex(action, r'^[\w.-]+/[\w.-]+@[0-9a-f]{40}$')
+        self.assertNotIn('secrets.', ci)
+
+    def test_meme_python_en_ci_et_en_ligne(self):
+        ci = re.search(r'PYTHON_VERSION: "([\d.]+)"', lire('.github/workflows/ci.yml')).group(1)
+        self.assertIn(f'- key: PYTHON_VERSION\n        value: {ci}\n', lire('render.yaml'))
