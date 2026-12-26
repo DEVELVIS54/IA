@@ -14,6 +14,7 @@ from .services.rag_service import SYSTEM_PROMPT
 from .services.statuts_textes import titre_origine
 
 PENAL = 'documents_juridiques/Code_Penal.pdf'
+CONSTITUTION = 'documents_juridiques/Constitution_Burkina_Faso.pdf'
 EXTRAIT_2004 = 'documents_juridiques/Code_du_Travail_2008.pdf'
 QUESTION = 'Quelle est la peine prévue pour un vol simple ?'
 
@@ -120,6 +121,19 @@ class StatutDansLesReponsesTests(IATestCase):
         texte = "Attention, le Code pénal de 1996 est abrogé par la loi 025-2018/AN. Article 450…"
         self.create.return_value = reponse_ia(texte)
         self.assertEqual(self.rag().repondre(QUESTION, self.conversation), texte)
+
+    def test_prevenu_si_l_ia_attribue_l_article_a_la_nouvelle_loi(self):
+        # Citer le numéro de la nouvelle loi n'est pas prévenir : l'article reste celui de 1996.
+        self.create.return_value = reponse_ia("Selon l'article 449 du Code pénal (loi n° 025-2018/AN), le vol est puni.")
+        self.assertIn('celui de 1996, abrogé', self.rag().repondre(QUESTION, self.conversation))
+
+    def test_prevenu_pour_la_constitution_de_2012(self):
+        self.texte_de_loi('Constitution du Burkina Faso', 'Article 35 : langue officielle', CONSTITUTION, 0.9)
+        call_command('charger_corpus', stdout=StringIO())
+        self.create.return_value = reponse_ia("Selon l'article 35 de la Constitution, c'est le français.")
+        reponse = self.rag().repondre('Quelle est la langue officielle du Burkina Faso ?', self.conversation)
+        self.assertIn('version de 2012, à vérifier', self.envoye())
+        self.assertIn('version de 2012. Elle a pu être modifiée', reponse)
 
     def test_pas_d_avertissement_hors_sujet(self):
         # Le texte pénal a été envoyé, mais la réponse parle d'un autre code.

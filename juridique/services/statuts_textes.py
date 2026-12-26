@@ -19,7 +19,7 @@ class Statut:
     mention: str                # ajoutée au titre : lue par l'IA et affichée dans l'administration
     avertissement: str = ''     # ajouté à la réponse si l'IA oublie de prévenir l'utilisateur
     noms: tuple = ()            # façons de citer ce texte (sans accents ni majuscules)
-    reference: str = ''         # présente dans la réponse = l'IA a déjà prévenu
+    deja_dit: tuple = ()        # l'IA a prévenu si TOUS ces mots sont dans la réponse
     retire: bool = False        # jamais envoyé à l'IA
 
 
@@ -29,28 +29,35 @@ STATUTS = {
         avertissement="Le Code pénal consulté est celui de 1996, abrogé par la loi 025-2018/AN. "
                       "Les numéros d'articles et les peines ont pu changer.",
         noms=('code penal',),
-        reference='025-2018',
+        deja_dit=('025-2018', 'abroge'),
     ),
     'documents_juridiques/CODE PROCEDURE PENALE.pdf': Statut(
         mention='ordonnance 68-7 de 1968, abrogé par la loi 040-2019/AN',
         avertissement="Le Code de procédure pénale consulté est celui de 1968, abrogé par la loi "
                       "040-2019/AN. Les règles et les délais ont pu changer.",
         noms=('code de procedure penale', 'procedure penale'),
-        reference='040-2019',
+        deja_dit=('040-2019', 'abroge'),
     ),
     'documents_juridiques/Nouveau-Code-de-la-famille.pdf': Statut(
         mention="projet de loi d'août 2025, texte non définitif",
         avertissement="Le Code de la famille consulté est un projet de loi d'août 2025, pas la loi "
                       "votée. Le texte définitif peut être différent.",
         noms=('code de la famille', 'code des personnes et de la famille'),
-        reference='projet de loi',
+        deja_dit=('projet de loi', 'aout 2025'),
     ),
     'documents_juridiques/CODE-GENERAL-DES-IMPOTS-2021.pdf': Statut(
         mention='édition 2021, à vérifier',
         avertissement="Le Code des impôts consulté est l'édition 2021. "
                       "Les taux et les règles ont pu changer depuis.",
         noms=('code general des impots', 'code des impots', 'cgi'),
-        reference='édition 2021',
+        deja_dit=('édition 2021',),
+    ),
+    'documents_juridiques/Constitution_Burkina_Faso.pdf': Statut(
+        mention='version de 2012, à vérifier',
+        avertissement="La Constitution consultée est une version de 2012. "
+                      "Elle a pu être modifiée depuis : vérifiez le texte actuel.",
+        noms=('constitution',),
+        deja_dit=('version de 2012',),
     ),
     # Malgré son nom, ce fichier contient 2 pages d'extraits de la loi de 2004. Le vrai code
     # de 2008 est déjà dans le corpus : il abroge celui-ci.
@@ -116,6 +123,6 @@ def avertissement(chunks: list, reponse: str) -> str:
         if not statut or not statut.avertissement or statut.avertissement in phrases:
             continue
         cite = any(f' {nom} ' in texte for nom in statut.noms) or (rang == 0 and article_sans_code)
-        if cite and normaliser(statut.reference) not in texte:
+        if cite and not all(normaliser(mot) in texte for mot in statut.deja_dit):
             phrases.append(statut.avertissement)
     return '\n\n⚠️ **Texte à vérifier :** ' + ' '.join(phrases) if phrases else ''

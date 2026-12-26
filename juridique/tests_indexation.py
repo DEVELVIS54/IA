@@ -71,6 +71,10 @@ class IndexerNouveauxTests(IndexationTestCase):
         self.assertEqual(DocumentJuridique.objects.filter(indexe=True).count(), len(NOUVEAUX))
         self.assertEqual(ChunkDocument.objects.count(), 150)
 
+    def test_statut_applique_des_la_premiere_indexation(self):
+        self.lancer()
+        self.assertTrue(DocumentJuridique.objects.filter(titre__contains='version de 2012, à vérifier').exists())
+
     def test_modele_non_charge_si_tout_est_present(self):
         self.lancer()
         DocumentJuridique.objects.update(titre='Constitution (titre corrigé à la main)')

@@ -11,6 +11,7 @@ from django.db.models import Q
 
 from juridique.models import DocumentJuridique
 from juridique.services.embedding_service import EmbeddingService
+from juridique.services.statuts_textes import appliquer_statuts
 
 NOUVEAUX = [
     ('documents_juridiques/Constitution_Burkina_Faso.pdf', 'Constitution du Burkina Faso', 'constitution'),
@@ -50,6 +51,7 @@ class Command(BaseCommand):
             except Exception as e:
                 echecs.append(f"{titre} : {e}")
 
+        appliquer_statuts()  # un texte ajouté à l'instant reçoit aussi son statut
         self.stdout.write(f"Total nouveaux passages : {total}")
         if echecs:
             # Arrête le build : l'ancienne version reste en ligne et l'erreur se voit.
