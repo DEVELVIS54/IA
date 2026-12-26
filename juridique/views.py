@@ -1,6 +1,7 @@
 # juridique/views.py
 import json
 import logging
+from datetime import timedelta
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status, generics
@@ -8,6 +9,7 @@ from rest_framework.permissions import IsAuthenticated
 from django_ratelimit.decorators import ratelimit
 from django.utils.decorators import method_decorator
 from django.http import StreamingHttpResponse
+from django.utils import timezone
 from .models import Conversation, Message, FeedbackMessage, LogEchecRAG
 from .services.rag_service import RAGService
 
@@ -16,6 +18,9 @@ logger = logging.getLogger(__name__)
 # Bornes de saisie : une question trop longue coûte cher (tokens) et n'apporte rien.
 QUESTION_MAX = 2000
 COMMENTAIRE_MAX = 1000
+# Délai pendant lequel une question restée sans réponse est reprise au lieu d'être recopiée.
+REPRISE_MAX = timedelta(hours=1)
+PANNE_IA = "Le service est momentanément indisponible. Réessayez dans un instant."
 
 
 def _question_valide(question):
@@ -26,6 +31,27 @@ def _question_valide(question):
     if len(question) > QUESTION_MAX:
         return None, f'La question ne doit pas dépasser {QUESTION_MAX} caractères.'
     return question, None
+
+
+def _conversation_pour(utilisateur, question, conversation_id):
+    """Conversation demandée, ou nouvelle conversation (DoesNotExist si elle n'est pas à lui).
+
+    Sans identifiant, on reprend la dernière conversation si elle n'attend que la réponse à
+    cette même question. L'application mobile renvoie en effet la question à /ask/ quand le
+    flux échoue, sans avoir retenu la conversation : chaque panne en créait une de plus.
+    """
+    if conversation_id:
+        return Conversation.objects.get(id=conversation_id, utilisateur=utilisateur)
+    derniere = (
+        Conversation.objects
+        .filter(utilisateur=utilisateur, created_at__gte=timezone.now() - REPRISE_MAX)
+        .order_by('-created_at', '-id').first()
+    )
+    if derniere:
+        messages = list(derniere.messages.values_list('role', 'contenu')[:2])
+        if messages == [('user', question)]:
+            return derniere
+    return Conversation.objects.create(utilisateur=utilisateur, titre=question[:100])
 
 
 class ConversationListView(generics.ListAPIView):
@@ -86,13 +112,10 @@ class AskQuestionView(APIView):
         if erreur:
             return Response({'erreur': erreur}, status=status.HTTP_400_BAD_REQUEST)
 
-        if conversation_id:
-            try:
-                conversation = Conversation.objects.get(id=conversation_id, utilisateur=request.user)
-            except Conversation.DoesNotExist:
-                return Response({'erreur': 'Conversation introuvable.'}, status=status.HTTP_404_NOT_FOUND)
-        else:
-            conversation = Conversation.objects.create(utilisateur=request.user, titre=question[:100])
+        try:
+            conversation = _conversation_pour(request.user, question, conversation_id)
+        except Conversation.DoesNotExist:
+            return Response({'erreur': 'Conversation introuvable.'}, status=status.HTTP_404_NOT_FOUND)
 
         try:
             rag = RAGService()
@@ -107,7 +130,8 @@ class AskQuestionView(APIView):
             # jamais les détails techniques (clés, SDK...) au client.
             logger.exception('Erreur IA (ask)')
             return Response(
-                {'erreur': "Le service est momentanément indisponible. Réessayez dans un instant."},
+                # La question est gardée : l'identifiant permet de réessayer au même endroit.
+                {'erreur': PANNE_IA, 'conversation_id': conversation.id},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
@@ -124,24 +148,24 @@ class AskStreamView(APIView):
         if erreur:
             return Response({'erreur': erreur}, status=status.HTTP_400_BAD_REQUEST)
 
-        if conversation_id:
-            try:
-                conversation = Conversation.objects.get(id=conversation_id, utilisateur=request.user)
-            except Conversation.DoesNotExist:
-                return Response({'erreur': 'Conversation introuvable.'}, status=status.HTTP_404_NOT_FOUND)
-        else:
-            conversation = Conversation.objects.create(utilisateur=request.user, titre=question[:100])
+        try:
+            conversation = _conversation_pour(request.user, question, conversation_id)
+        except Conversation.DoesNotExist:
+            return Response({'erreur': 'Conversation introuvable.'}, status=status.HTTP_404_NOT_FOUND)
 
         def generer():
             try:
                 yield f"data: {json.dumps({'ping': True})}\n\n"
                 rag = RAGService()
-                for chunk in rag.repondre_stream(question, conversation):
-                    yield chunk
+                # yield from : transmet la fermeture si l'utilisateur quitte la page.
+                yield from rag.repondre_stream(question, conversation)
             except Exception:
                 logger.exception('Erreur IA (stream)')
-                msg = "Le service est momentanément indisponible. Réessayez dans un instant."
-                yield f"data: {json.dumps({'erreur': msg})}\n\n"
+                # « done » donne la conversation où la question est gardée, pour réessayer dedans.
+                # Il part AVANT « erreur » : l'application mobile arrête de lire à « erreur »,
+                # et le site web lit les deux dans n'importe quel ordre.
+                yield f"data: {json.dumps({'done': True, 'conversation_id': conversation.id})}\n\n"
+                yield f"data: {json.dumps({'erreur': PANNE_IA})}\n\n"
 
         response = StreamingHttpResponse(generer(), content_type='text/event-stream; charset=utf-8')
         response['Cache-Control'] = 'no-cache, no-store, must-revalidate'

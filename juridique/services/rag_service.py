@@ -5,8 +5,10 @@ from django.core.cache import cache
 from openai import OpenAI
 from django.conf import settings
 from pgvector.django import CosineDistance
+from django.db import transaction
 from django.db.models import Q
-from juridique.models import ChunkDocument, Message, LogEchecRAG
+from django.utils import timezone
+from juridique.models import ChunkDocument, Conversation, Message, LogEchecRAG
 from .embedding_service import EmbeddingService
 from .statuts_textes import FICHIERS_RETIRES, avertissement
 from .texte import normaliser
@@ -100,6 +102,13 @@ FORMULES_POLITESSE = re.compile(
     r"qui (es tu|t a cree|ta cree)|tu es (qui|quoi)|presente toi|aide moi)\b")
 # Petits mots qui n'ajoutent pas de question à une formule de politesse.
 MOTS_VIDES = {'a', 'toi', 'vous', 'et', 'tres', 'c', 'est', 'pour', 'moi', 'j', 'ai', 'tout', 'clair', 'aujourd', 'hui'}
+
+
+REPONSE_INTERROMPUE = '\n\n[Réponse interrompue]'
+
+
+class ReponseVide(Exception):
+    """L'IA a répondu, mais sans texte : à traiter comme une panne."""
 
 
 class RAGService:
@@ -249,11 +258,16 @@ class RAGService:
             parties.append(f"[{titre}]\n{texte}")
         return "\n\n".join(parties)
 
-    def _construire_historique(self, conversation) -> list:
-        messages = list(conversation.messages.order_by('-created_at')[:8])
-        messages.reverse()
+    def _messages_precedents(self, question: str, conversation) -> list:
+        """Les 8 derniers messages, sans la question en cours si un essai raté l'a déjà gardée."""
+        messages = list(conversation.messages.order_by('-created_at', '-id')[:9])
+        if messages and messages[0].role == 'user' and messages[0].contenu == question:
+            messages = messages[1:]
+        return messages[:8][::-1]
+
+    def _construire_historique(self, question: str, conversation) -> list:
         result = []
-        for m in messages:
+        for m in self._messages_precedents(question, conversation):
             contenu = m.contenu
             if len(contenu) > 800:
                 contenu = contenu[:800] + "...[résumé]"
@@ -261,7 +275,7 @@ class RAGService:
         return result
 
     def _construire_messages(self, question: str, conversation) -> list:
-        historique = self._construire_historique(conversation)
+        historique = self._construire_historique(question, conversation)
         messages_api = [{"role": "system", "content": SYSTEM_PROMPT}]
         if historique:
             messages_api += historique
@@ -303,6 +317,26 @@ Analyse ces textes et réponds clairement à la question en citant les articles 
         messages_api.append({"role": "user", "content": user_content})
         return messages_api
 
+    def _enregistrer_question(self, question: str, conversation):
+        """Garde la question AVANT d'appeler l'IA : si elle tombe en panne, rien n'est perdu.
+
+        Un nouvel essai après une panne ne crée pas de doublon : la question attend déjà.
+        """
+        dernier = conversation.messages.order_by('-created_at', '-id').first()
+        if dernier and dernier.role == 'user' and dernier.contenu == question:
+            return
+        Message.objects.create(conversation=conversation, role='user', contenu=question)
+        if not conversation.titre:
+            conversation.titre = question[:100]
+        # auto_now : remonte la conversation en tête de liste.
+        conversation.save(update_fields=['titre', 'updated_at'])
+
+    def _enregistrer_reponse(self, reponse: str, conversation):
+        with transaction.atomic():
+            # 0 ligne modifiée : l'utilisateur a supprimé la conversation pendant la réponse.
+            if Conversation.objects.filter(pk=conversation.pk).update(updated_at=timezone.now()):
+                Message.objects.create(conversation=conversation, role='assistant', contenu=reponse)
+
     def repondre(self, question: str, conversation) -> str:
         # Le cache est PARTAGÉ entre tous les utilisateurs. On ne s'en sert donc que pour
         # la première question d'une conversation : la réponse ne dépend alors que de la
@@ -310,15 +344,17 @@ Analyse ces textes et réponds clairement à la question en citant les articles 
         # éléments privés de la conversation (ou des consignes injectées dans un document) :
         # la mettre en cache les servirait à d'autres utilisateurs.
         cache_key = None
-        if not conversation.messages.exists() and not self._est_conversationnel(question):
+        if (not self._messages_precedents(question, conversation)
+                and not self._est_conversationnel(question)):
             cache_key = self._get_cache_key(question)
             cached = cache.get(cache_key)
             if cached:
-                Message.objects.create(conversation=conversation, role='user', contenu=question)
-                Message.objects.create(conversation=conversation, role='assistant', contenu=cached)
+                self._enregistrer_question(question, conversation)
+                self._enregistrer_reponse(cached, conversation)
                 return cached
 
         messages_api = self._construire_messages(question, conversation)
+        self._enregistrer_question(question, conversation)
         response = self.client.chat.completions.create(
             model=self.model,
             messages=messages_api,
@@ -327,53 +363,53 @@ Analyse ces textes et réponds clairement à la question en citant les articles 
             top_p=0.9,
             **self._options_modele(),
         )
-        reponse_text = response.choices[0].message.content
-        if reponse_text:
-            reponse_text += avertissement(self.passages_envoyes, reponse_text)
+        reponse_text = response.choices[0].message.content or ''
+        if not reponse_text.strip():
+            # Possible si la réflexion du modèle consomme toute la longueur permise.
+            raise ReponseVide("L'IA a renvoyé une réponse vide")
+        reponse_text += avertissement(self.passages_envoyes, reponse_text)
 
         if cache_key:
             cache.set(cache_key, reponse_text, timeout=3600)
-
-        Message.objects.create(conversation=conversation, role='user', contenu=question)
-        Message.objects.create(conversation=conversation, role='assistant', contenu=reponse_text)
-
-        if not conversation.titre:
-            conversation.titre = question[:100]
-            conversation.save()
-
+        self._enregistrer_reponse(reponse_text, conversation)
         return reponse_text
 
     def repondre_stream(self, question: str, conversation):
         messages_api = self._construire_messages(question, conversation)
-        reponse_complete = ""
+        self._enregistrer_question(question, conversation)
 
-        stream = self.client.chat.completions.create(
-            model=self.model,
-            messages=messages_api,
-            max_tokens=2000,
-            temperature=0.7,
-            top_p=0.9,
-            stream=True,
-            **self._options_modele(),
-        )
+        morceaux = []
+        terminee = False
+        try:
+            stream = self.client.chat.completions.create(
+                model=self.model,
+                messages=messages_api,
+                max_tokens=2000,
+                temperature=0.7,
+                top_p=0.9,
+                stream=True,
+                **self._options_modele(),
+            )
+            for chunk in stream:
+                if not chunk.choices:  # morceau technique (statistiques), sans texte
+                    continue
+                texte = chunk.choices[0].delta.content
+                if texte:
+                    morceaux.append(texte)
+                    yield f"data: {json.dumps({'text': texte})}\n\n"
+            if not ''.join(morceaux).strip():
+                raise ReponseVide("L'IA a renvoyé une réponse vide")
 
-        for chunk in stream:
-            delta = chunk.choices[0].delta
-            if delta.content:
-                reponse_complete += delta.content
-                yield f"data: {json.dumps({'text': delta.content})}\n\n"
-
-        rappel = avertissement(self.passages_envoyes, reponse_complete)
-        if rappel:
-            reponse_complete += rappel
-            yield f"data: {json.dumps({'text': rappel})}\n\n"
-
-        Message.objects.create(conversation=conversation, role='user', contenu=question)
-        Message.objects.create(conversation=conversation, role='assistant', contenu=reponse_complete)
-
-        if not conversation.titre:
-            conversation.titre = question[:100]
-            conversation.save()
+            rappel = avertissement(self.passages_envoyes, ''.join(morceaux))
+            if rappel:
+                morceaux.append(rappel)
+                yield f"data: {json.dumps({'text': rappel})}\n\n"
+            terminee = True
+        finally:
+            # Exécuté aussi si l'IA coupe au milieu ou si l'utilisateur ferme l'onglet.
+            reponse = ''.join(morceaux)
+            if reponse.strip():
+                self._enregistrer_reponse(
+                    reponse if terminee else reponse + REPONSE_INTERROMPUE, conversation)
 
         yield f"data: {json.dumps({'done': True, 'conversation_id': conversation.id})}\n\n"
-        
