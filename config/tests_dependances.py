@@ -61,6 +61,13 @@ class BibliothequesTests(SimpleTestCase):
 
 
 @tests_rapides
+class DockerfileTests(SimpleTestCase):
+    def test_les_deux_listes_sont_copiees_avant_l_installation(self):
+        # requirements.txt commence par « -r requirements-render.txt » : pip a besoin des deux.
+        avant = (RACINE / 'Dockerfile').read_text(encoding='utf-8').split('pip install -r')[0]
+        self.assertRegex(avant, r'COPY requirements\.txt requirements-render\.txt')
+
+
 class BombeDecompressionTests(TestCase):
     def test_petite_requete_ne_gonfle_pas_en_memoire(self):
         cache.clear()
