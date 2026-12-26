@@ -117,7 +117,8 @@ REST_FRAMEWORK = {
     'DEFAULT_THROTTLE_RATES': {
         'anon': '20/hour',
         'user': '200/hour',
-        'login': '5/minute',
+        'login': '5/minute',        # par adresse IP et par compte
+        'login_ip': '20/minute',    # par adresse IP, tous comptes confondus
         # Par adresse IP. Au Burkina, tout un quartier ou une école peut partager la même :
         # ces limites arrêtent un robot, pas une classe qui s'inscrit.
         'inscription': '20/hour',

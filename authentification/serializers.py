@@ -75,7 +75,7 @@ from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from django.contrib.auth import authenticate
 
-from .antibruteforce import secondes_restantes, enregistrer_echec, reinitialiser
+from .antibruteforce import demander_essai, essai_reussi, message_attente
 
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
     username_field = 'email'
@@ -88,30 +88,25 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         email = attrs.get('email')
         password = attrs.get('password')
 
-        # Verrou anti-force brute : si ce compte a déjà trop d'échecs récents,
-        # on refuse sans même regarder le mot de passe (protège même face à
-        # une attaque venant de plusieurs adresses IP).
-        reste = secondes_restantes(email)
+        # Verrou anti-force brute : après trop d'échecs, on refuse sans même regarder
+        # le mot de passe (voir antibruteforce.py).
+        requete = self.context.get('request')
+        ip = requete.META.get('REMOTE_ADDR', '') if requete else ''
+        reste = demander_essai(email, ip)
         if reste:
-            minutes = max(1, round(reste / 60))
-            raise serializers.ValidationError(
-                f"Trop de tentatives de connexion. Réessayez dans {minutes} minute(s), "
-                "ou utilisez « Mot de passe oublié »."
-            )
+            raise serializers.ValidationError(message_attente(reste))
 
         # Cherche l'utilisateur par email
         user = chercher_par_email(email)
         if user is None:
-            enregistrer_echec(email)
             raise serializers.ValidationError("Email ou mot de passe incorrect.")
 
         # Vérifie le mot de passe
         if not mot_de_passe_correct(user, password):
-            enregistrer_echec(email)
             raise serializers.ValidationError("Email ou mot de passe incorrect.")
 
-        # Identifiants corrects : on remet le compteur d'échecs à zéro.
-        reinitialiser(email)
+        # Identifiants corrects : cet essai n'était pas un échec.
+        essai_reussi(email, ip)
 
         if not user.is_active:
             raise serializers.ValidationError("Compte inactif.")

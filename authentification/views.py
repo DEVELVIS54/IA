@@ -13,6 +13,7 @@ from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
+from .antibruteforce import debloquer, empreinte
 from .emails import envoyer_reinitialisation, envoyer_verification
 from .serializers import (ChangePasswordSerializer, CustomTokenObtainPairSerializer,
                           InscriptionSerializer, UserSerializer, chercher_par_email)
@@ -56,7 +57,17 @@ class RenouvellementRateThrottle(AnonRateThrottle):
 
 
 class LoginRateThrottle(AnonRateThrottle):
+    """Par adresse IP ET par compte : deux voisins de réseau mobile ne se gênent pas."""
     scope = 'login'
+
+    def get_ident(self, request):
+        email = request.data.get('email') if isinstance(request.data, dict) else ''
+        return empreinte(super().get_ident(request), email)
+
+
+class LoginIPRateThrottle(AnonRateThrottle):
+    """Par adresse IP seule : arrête un robot qui essaie beaucoup de comptes."""
+    scope = 'login_ip'
 
 
 class InscriptionView(APIView):
@@ -167,11 +178,12 @@ def reinitialiser_mot_de_passe(request):
     user.email_verifie = True  # recevoir le lien prouve que l'adresse lui appartient
     user.save(update_fields=['password', 'email_verifie'])
     _revoquer_sessions(user)
+    debloquer(user.email, request.META.get('REMOTE_ADDR', ''))
     return _page(request, 'Mot de passe modifié', 'Vous pouvez vous connecter avec votre nouveau mot de passe.', succes=True)
 
 
 class CustomTokenObtainPairView(TokenObtainPairView):
-    throttle_classes = [LoginRateThrottle]
+    throttle_classes = [LoginRateThrottle, LoginIPRateThrottle]
     serializer_class = CustomTokenObtainPairSerializer
 
 
