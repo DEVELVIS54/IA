@@ -1,5 +1,6 @@
 from rest_framework import exceptions, serializers
 from django.contrib.auth import get_user_model
+from django.contrib.auth.hashers import make_password
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
@@ -24,14 +25,26 @@ def mot_de_passe_correct(user, saisi):
     Tout nouveau mot de passe est enregistré sans ces espaces. L'essai exact reste nécessaire
     pour les comptes dont l'ancien formulaire de réinitialisation les avait gardés.
     """
-    return user.check_password(saisi) or (
-        saisi != saisi.strip() and user.check_password(saisi.strip()))
+    essais = dict.fromkeys([saisi, saisi.strip()])  # une seule valeur s'il n'y a pas d'espace
+    if user is None:
+        # Compte inconnu : on fait quand même le calcul, volontairement lent. Sinon la réponse,
+        # bien plus rapide, dirait quelles adresses ont un compte.
+        for essai in essais:
+            make_password(essai)
+        return False
+    return any(user.check_password(essai) for essai in essais)
+
+
+class EmailSerializer(serializers.Serializer):
+    """Adresse envoyée à « Mot de passe oublié » et « Renvoyer l'email » : un texte, rien d'autre."""
+    email = serializers.CharField(required=False, allow_blank=True, allow_null=True)
 
 
 class InscriptionSerializer(serializers.ModelSerializer):
     # Champ déclaré à la main : sinon DRF ajoute son propre contrôle d'unicité, sensible à la
     # casse et au message technique (« Un objet utilisateur avec ce champ… »).
-    email = serializers.EmailField()
+    # 150 : l'adresse sert aussi de nom d'utilisateur, limité à cette taille par Django.
+    email = serializers.EmailField(max_length=150)
     password = serializers.CharField(write_only=True, min_length=8)
 
     class Meta:
@@ -70,11 +83,8 @@ class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ['id', 'email', 'created_at', 'email_verifie']
-from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
-
-from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
-from django.contrib.auth import authenticate
-
+from rest_framework_simplejwt.exceptions import InvalidToken
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer, TokenRefreshSerializer
 from .antibruteforce import demander_essai, essai_reussi, message_attente
 
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
@@ -96,12 +106,8 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         if reste:
             raise serializers.ValidationError(message_attente(reste))
 
-        # Cherche l'utilisateur par email
+        # Même message et même temps de réponse pour un compte inconnu et un mauvais mot de passe.
         user = chercher_par_email(email)
-        if user is None:
-            raise serializers.ValidationError("Email ou mot de passe incorrect.")
-
-        # Vérifie le mot de passe
         if not mot_de_passe_correct(user, password):
             raise serializers.ValidationError("Email ou mot de passe incorrect.")
 
@@ -125,6 +131,14 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
             'refresh': str(refresh),
         }
         
+class RenouvellementSerializer(TokenRefreshSerializer):
+    def validate(self, attrs):
+        try:
+            return super().validate(attrs)
+        except User.DoesNotExist:  # compte supprimé depuis : 401, et non une erreur 500
+            raise InvalidToken()
+
+
 class ChangePasswordSerializer(serializers.Serializer):
     old_password = serializers.CharField(required=True, trim_whitespace=False)
     new_password = serializers.CharField(required=True, min_length=8)

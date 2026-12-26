@@ -1,8 +1,10 @@
 """FX-09 : un email, un seul compte, quelle que soit la casse."""
 from unittest import mock
 
+from django.contrib.auth.hashers import MD5PasswordHasher
 from django.core import mail
-
+from django.core.cache import cache
+from rest_framework_simplejwt.tokens import RefreshToken
 from config.outils_tests import tests_rapides
 
 from .tests_limites import MDP, BaseAPI, User
@@ -44,3 +46,52 @@ class EmailUniqueTests(BaseAPI):
         self.assertIn(self.poster('connexion', email='AWA@example.com', password='Second!2026').status_code, (200, 400))
         self.poster('mot-de-passe-oublie', email='Awa@example.com')
         self.assertEqual(mail.outbox[-1].to, ['Awa@example.com'])
+
+
+@tests_rapides
+class EntreesInvalidesTests(BaseAPI):
+    """FX-10 : une valeur inattendue donne un refus propre, jamais une erreur 500."""
+    def test_jamais_500(self):
+        self.api.raise_request_exception = False
+        refresh = str(RefreshToken.for_user(self.creer()))
+        valeurs = (['awa@example.com'], {'a': 1}, 12, 1.5, True, None, 'awa\x00@example.com', '\x00', '', 'é' * 5000)
+        for route in ('inscription', 'connexion', 'mot-de-passe-oublie', 'renvoyer-verification', 'refresh'):
+            corps = [{'email': v, 'password': MDP, 'refresh': v} for v in valeurs]
+            corps += [{'email': 'awa@example.com', 'password': v} for v in valeurs]
+            corps += [[], ['x'], 'texte', 5, {}, None]
+            for c in corps:
+                cache.clear()
+                r = self.api.post(f'/api/auth/{route}/', c, format='json')
+                self.assertLess(r.status_code, 500, f'{route} {str(c)[:80]}')
+        for uid in ('\x00', 'abc', '9' * 400, 'OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5'):
+            r = self.client.get('/api/auth/verifier-email/', {'uid': uid, 'token': 'a-b\x00'})
+            self.assertEqual(r.status_code, 400)
+        self.assertEqual(self.poster('refresh', refresh=refresh).status_code, 200)
+
+    def test_email_en_liste_refuse(self):
+        for route in ('mot-de-passe-oublie', 'renvoyer-verification'):
+            self.assertEqual(self.poster(route, email=['awa@example.com']).status_code, 400)
+
+    def test_adresse_trop_longue(self):
+        # Le nom d'utilisateur (150 caractères au plus) reçoit l'email : au-delà, la base refusait.
+        r = self.poster('inscription', email=f"{'a' * 60}@{'b' * 60}.{'c' * 50}.com", password=MDP)
+        self.assertEqual(r.status_code, 400)
+
+    def test_renouvellement_d_un_compte_supprime(self):
+        user = self.creer()
+        refresh = str(RefreshToken.for_user(user))
+        user.delete()
+        self.assertEqual(self.poster('refresh', refresh=refresh).status_code, 401)
+
+    def test_compte_inconnu_autant_de_calcul_que_compte_connu(self):
+        # Le hachage est la partie lente : le même nombre de calculs donne le même temps.
+        self.creer()
+        for mdp in ('faux mot', ' faux mot '):
+            calculs = []
+            for email in ('awa@example.com', 'inconnu@example.com'):
+                with mock.patch.object(MD5PasswordHasher, 'encode', autospec=True,
+                                       side_effect=MD5PasswordHasher.encode) as encode:
+                    self.poster('connexion', email=email, password=mdp)
+                calculs.append(encode.call_count)
+            self.assertEqual(calculs[0], calculs[1])
+            self.assertGreater(calculs[0], 0)

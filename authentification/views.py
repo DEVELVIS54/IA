@@ -15,8 +15,9 @@ from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from .antibruteforce import compter, debloquer, empreinte
 from .emails import envoyer_reinitialisation, envoyer_verification
-from .serializers import (ChangePasswordSerializer, CustomTokenObtainPairSerializer,
-                          InscriptionSerializer, UserSerializer, chercher_par_email)
+from .serializers import (ChangePasswordSerializer, CustomTokenObtainPairSerializer, EmailSerializer,
+                          InscriptionSerializer, RenouvellementSerializer, UserSerializer,
+                          chercher_par_email)
 from .tokens import reset_token, verification_token
 
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
@@ -109,7 +110,9 @@ class RenvoyerVerificationView(APIView):
     throttle_classes = [EmailRateThrottle, EmailsJourThrottle]
 
     def post(self, request):
-        email = (request.data.get('email') or '').strip()
+        demande = EmailSerializer(data=request.data)
+        demande.is_valid(raise_exception=True)
+        email = demande.validated_data.get('email')
         user = chercher_par_email(email, is_active=True, email_verifie=False)
         if user and _envoi_autorise(user):
             envoyer_verification(request, user)
@@ -122,7 +125,9 @@ class MotDePasseOublieView(APIView):
     throttle_classes = [EmailRateThrottle, EmailsJourThrottle]
 
     def post(self, request):
-        email = (request.data.get('email') or '').strip()
+        demande = EmailSerializer(data=request.data)
+        demande.is_valid(raise_exception=True)
+        email = demande.validated_data.get('email')
         user = chercher_par_email(email, is_active=True)
         if user and _envoi_autorise(user):
             envoyer_reinitialisation(request, user)
@@ -201,6 +206,7 @@ class CustomTokenObtainPairView(TokenObtainPairView):
 
 class RenouvellementView(TokenRefreshView):
     throttle_classes = [RenouvellementRateThrottle]
+    serializer_class = RenouvellementSerializer
 
 
 class MeView(APIView):
