@@ -12,7 +12,9 @@ class DocumentUtilisateur(models.Model):
         on_delete=models.CASCADE,
         related_name='documents'
     )
-    fichier = models.FileField(upload_to='documents_utilisateurs/')
+    # Vide depuis FX-30 : le PDF est lu puis oublié (vie privée, et disque effacé à chaque
+    # redémarrage). Les anciennes lignes gardent le leur.
+    fichier = models.FileField(upload_to='documents_utilisateurs/', blank=True)
     nom_original = models.CharField(max_length=255)
     taille = models.IntegerField(default=0)
     statut = models.CharField(max_length=20, choices=STATUTS, default='en_attente')

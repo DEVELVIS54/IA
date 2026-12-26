@@ -22,4 +22,7 @@ class DocumentUploadSerializer(serializers.ModelSerializer):
 class DocumentSerializer(serializers.ModelSerializer):
     class Meta:
         model = DocumentUtilisateur
-        fields = ['id', 'nom_original', 'taille', 'statut', 'resultat_analyse', 'created_at']
+        # conversation_id : sans lui, le site devinait la conversation d'après le nom du fichier
+        # et pouvait ouvrir celle d'un autre document du même nom.
+        fields = ['id', 'nom_original', 'taille', 'statut', 'resultat_analyse', 'created_at',
+                  'conversation_id']

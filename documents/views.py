@@ -154,16 +154,16 @@ class DocumentUploadView(APIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+        # Le fichier n'est pas gardé : seul son texte sert ensuite aux questions de suivi.
         document = DocumentUtilisateur.objects.create(
             utilisateur=request.user,
-            fichier=fichier,
             nom_original=fichier.name[:255],
             taille=fichier.size,
             statut='en_attente'
         )
 
         try:
-            extrait = self._extraire_texte(document.fichier.path)
+            extrait = self._extraire_texte(fichier)
             texte = extrait.texte
 
             # Le fichier est lisible : c'est maintenant que l'analyse coûte.
@@ -225,7 +225,6 @@ class DocumentUploadView(APIView):
                 document.save()
 
             data = DocumentSerializer(document).data
-            data['conversation_id'] = conversation.id
             data['pages_total'] = extrait.pages_total
             data['analyse_partielle'] = bool(extrait.avertissement)
 
@@ -256,10 +255,10 @@ class DocumentUploadView(APIView):
         document.save(update_fields=['statut', 'resultat_analyse'])
         return Response({'erreur': message}, status=code)
 
-    def _extraire_texte(self, chemin) -> 'TexteExtrait':
+    def _extraire_texte(self, fichier) -> 'TexteExtrait':
         """Texte du PDF, ou PdfInutilisable avec un message destiné à l'utilisateur."""
         try:
-            extrait = self._lire_pdf(chemin)
+            extrait = self._lire_pdf(fichier)
         except PdfInutilisable:
             raise
         except Exception as exc:
@@ -270,8 +269,8 @@ class DocumentUploadView(APIView):
             raise PdfInutilisable("Le PDF ne contient pas de texte extractible. Il est peut-être scanné.")
         return extrait
 
-    def _lire_pdf(self, chemin) -> 'TexteExtrait':
-        reader = PdfReader(chemin)
+    def _lire_pdf(self, fichier) -> 'TexteExtrait':
+        reader = PdfReader(fichier)
         if reader.is_encrypted:
             raise PdfInutilisable("Ce PDF est protégé par un mot de passe. Envoyez une version non protégée.")
 

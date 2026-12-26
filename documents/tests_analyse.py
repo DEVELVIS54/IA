@@ -1,5 +1,6 @@
 import io
 import logging
+import os
 import shutil
 import tempfile
 from unittest import mock
@@ -138,3 +139,26 @@ class DireLaVeriteTests(AnalyseTestCase):
     def test_reflexion_reduite_comme_dans_le_chat(self):
         self.envoyer()
         self.assertEqual(self.create.call_args.kwargs.get('reasoning_effort'), 'low')
+
+
+class DocumentsGardesTests(AnalyseTestCase):
+    def test_aucun_fichier_garde(self):
+        self.envoyer()
+        self.envoyer(b'%PDF-1.4 abime')
+        with self.settings(FILE_UPLOAD_MAX_MEMORY_SIZE=0):  # envoi écrit dans un fichier temporaire
+            self.assertEqual(self.envoyer().status_code, 200)
+        self.assertEqual([f for _, _, fichiers in os.walk(MEDIA_TEMP) for f in fichiers], [])
+        self.assertEqual(DocumentUtilisateur.objects.filter(fichier='').count(), 3)
+
+    def test_deux_fichiers_du_meme_nom_deux_conversations(self):
+        numeros = [self.envoyer().data['conversation_id'] for _ in range(2)]
+        liste = self.api.get('/api/documents/').data
+        self.assertEqual([d['conversation_id'] for d in liste], numeros[::-1])
+        self.assertEqual(len(set(numeros)), 2)
+
+    def test_ancienne_ligne_avec_fichier_lisible(self):
+        ancien = DocumentUtilisateur.objects.create(
+            utilisateur=self.user, nom_original='vieux.pdf', fichier='documents_utilisateurs/vieux.pdf')
+        self.assertIsNone(self.api.get('/api/documents/').data[0]['conversation_id'])
+        ancien.refresh_from_db()
+        self.assertEqual(ancien.fichier.name, 'documents_utilisateurs/vieux.pdf')
