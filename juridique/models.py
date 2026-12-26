@@ -90,6 +90,8 @@ class ChunkDocument(models.Model):
         related_name='chunks'
     )
     contenu = models.TextField()
+    # PostgreSQL remplit aussi une colonne `recherche` (migration 0004), absente du modèle
+    # exprès : voir COLONNE_RECHERCHE dans services/rag_service.py.
     embedding = VectorField(dimensions=768)
     numero_page = models.IntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)

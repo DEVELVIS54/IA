@@ -1,17 +1,24 @@
+import functools
 import hashlib
 import json
+import logging
 import re
+from collections import defaultdict
 from django.core.cache import cache
 from django.conf import settings
 from pgvector.django import CosineDistance
-from django.db import transaction
-from django.db.models import Q
+from django.contrib.postgres.search import SearchQuery, SearchRank, SearchVectorField
+from django.db import connection, transaction
+from django.db.models import F
+from django.db.models.expressions import RawSQL
 from django.utils import timezone
 from juridique.models import ChunkDocument, Conversation, Message, LogEchecRAG
 from .client_ia import get_client, place_ia
 from .embedding_service import EmbeddingService
 from .statuts_textes import FICHIERS_RETIRES, avertissement
 from .texte import normaliser
+
+logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = """Tu es FasoX IA — l'assistant juridique de référence au Burkina Faso, créé par SEBGO Elvis.
 
@@ -93,6 +100,19 @@ Question : {question}"""
 
 SIMILARITY_THRESHOLD = 0.30
 TOP_K = 8
+MOTS_MAX = 40  # borne le coût d'une très longue question
+
+# Colonne créée par la migration 0004, volontairement absente du modèle : elle est remplie par
+# PostgreSQL et n'a pas à être chargée en mémoire avec chaque passage.
+COLONNE_RECHERCHE = RawSQL(
+    f'"{ChunkDocument._meta.db_table}"."recherche"', [], output_field=SearchVectorField())
+# Mots présents partout ou dans la façon de poser la question : ils ne distinguent rien.
+# (« le », « des », « dans »… sont déjà ignorés par la configuration française.)
+MOTS_COURANTS = {
+    'burkina', 'faso', 'quel', 'quels', 'quelle', 'quelles', 'comment', 'combien', 'cas', 'faut',
+    'risque', 'peut', 'doit',
+    'bonjour', 'bonsoir', 'merci', 'svp',
+}
 
 # Formules de politesse, en mots entiers, sans accents ni ponctuation (voir normaliser).
 FORMULES_POLITESSE = re.compile(
@@ -113,10 +133,15 @@ class ReponseVide(Exception):
 
 class RAGService:
     def __init__(self):
-        self.embedding_service = EmbeddingService()
         self.client = get_client()
         self.model = settings.GROQ_MODEL
         self.passages_envoyes = []  # textes de loi donnés à l'IA pour cette question
+        self.score_max = 0.0        # meilleure similarité mesurée pour cette question
+
+    @functools.cached_property
+    def embedding_service(self):
+        # Chargé au premier usage : si le modèle est en panne, la recherche par mots reste.
+        return EmbeddingService()
 
     def _est_conversationnel(self, question: str) -> bool:
         """Vrai seulement si, une fois la politesse retirée, il ne reste rien.
@@ -155,7 +180,7 @@ class RAGService:
                 cache.set(cache_key, queries, timeout=86400)
                 return queries
         except Exception:
-            pass
+            logger.exception('Reformulation de la question en échec')
         return []
 
     def _options_modele(self) -> dict:
@@ -170,66 +195,75 @@ class RAGService:
         return (
             ChunkDocument.objects
             .select_related('document')
+            .defer('embedding')  # 768 nombres par passage, inutiles ici
             .filter(document__indexe=True)
             # Même si quelqu'un clique sur « Réindexer » dans l'administration.
             .exclude(document__fichier__in=FICHIERS_RETIRES)
         )
 
     def _chercher_contexte(self, question: str) -> list:
+        """Passages de loi les plus utiles : par le sens (vecteurs) et par les mots."""
         queries = [question]
         if getattr(settings, 'RAG_EXPANSION', False):
             queries += self._expand_query(question)
-        seen_ids = set()
-        all_chunks = []
 
+        self.score_max = 0.0
+        listes = []
         for q in queries:
             try:
-                embedding = self.embedding_service.generer_embedding(q)
-                chunks = (
-                    self._passages()
-                    .annotate(distance=CosineDistance('embedding', embedding))
-                    .order_by('distance')[:TOP_K]
-                )
-                for c in chunks:
-                    score = 1 - c.distance
-                    if score >= SIMILARITY_THRESHOLD and c.id not in seen_ids:
-                        seen_ids.add(c.id)
-                        all_chunks.append((score, c))
+                listes.append(self._chercher_par_sens(q))
             except Exception:
-                continue
+                # L'autre recherche prend le relais, mais la panne doit se voir.
+                logger.exception('Recherche vectorielle en échec')
+        try:
+            listes.append(self._chercher_par_mots(question))
+        except Exception:
+            logger.exception('Recherche plein texte en échec')
+        return self._fusionner(listes)[:TOP_K]
 
-        # Recherche par mots-clés dans contenu
-        mots_cles = [m for m in question.split() if len(m) > 4]
-        if mots_cles:
-            q_filter = Q()
-            for mot in mots_cles[:3]:
-                q_filter |= Q(contenu__icontains=mot)
-            keyword_chunks = (
-                self._passages()
-                .filter(q_filter)[:5]
-            )
-            for c in keyword_chunks:
-                if c.id not in seen_ids:
-                    seen_ids.add(c.id)
-                    all_chunks.append((0.4, c))
+    def _chercher_par_sens(self, question: str) -> list:
+        embedding = self.embedding_service.generer_embedding(question)
+        proches = list(
+            self._passages()
+            .annotate(distance=CosineDistance('embedding', embedding))
+            .order_by('distance')[:TOP_K]
+        )
+        if proches:
+            self.score_max = max(self.score_max, 1 - proches[0].distance)
+        return [c for c in proches if 1 - c.distance >= SIMILARITY_THRESHOLD]
 
-        # Recherche par titre du document
-        mots_titre = [m for m in question.split() if len(m) > 3]
-        if mots_titre:
-            t_filter = Q()
-            for mot in mots_titre:
-                t_filter |= Q(document__titre__icontains=mot)
-            title_chunks = (
-                self._passages()
-                .filter(t_filter)[:10]
-            )
-            for c in title_chunks:
-                if c.id not in seen_ids:
-                    seen_ids.add(c.id)
-                    all_chunks.append((0.45, c))
+    def _chercher_par_mots(self, question: str) -> list:
+        """Recherche plein texte de PostgreSQL : rapproche « licencié » et « licenciement »,
+        et classe les passages selon la place qu'y tiennent les mots de la question."""
+        if connection.vendor != 'postgresql':
+            return []
+        mots = [m for m in re.findall(r'\w+', question.lower())
+                if (len(m) > 2 or m.isdigit()) and m not in MOTS_COURANTS]
+        mots = list(dict.fromkeys(mots))[:MOTS_MAX]
+        if not mots:
+            return []
+        requete = SearchQuery(' | '.join(mots), config='french', search_type='raw')
+        return list(
+            self._passages()
+            .alias(recherche=COLONNE_RECHERCHE)
+            .filter(recherche=requete)
+            # F(...) et non 'recherche' : avec un simple nom, Django recalculerait to_tsvector à
+            # chaque question (0,5 s au lieu de 4 ms). normalization=2 : divise par la longueur,
+            # sinon les longs passages gagnent.
+            .annotate(rang=SearchRank(F('recherche'), requete, normalization=2))
+            .order_by('-rang', 'id')[:TOP_K]
+        )
 
-        all_chunks.sort(key=lambda x: x[0], reverse=True)
-        return [c for _, c in all_chunks[:8]]
+    @staticmethod
+    def _fusionner(listes: list) -> list:
+        """Mélange les classements selon le RANG, pas la note : une similarité et une note de
+        plein texte ne se comparent pas (méthode « Reciprocal Rank Fusion »)."""
+        scores, passages = defaultdict(float), {}
+        for liste in listes:
+            for rang, chunk in enumerate(liste):
+                scores[chunk.id] += 1 / (60 + rang)
+                passages[chunk.id] = chunk
+        return [passages[i] for i in sorted(scores, key=scores.get, reverse=True)]
 
     def _reranker_chunks(self, chunks: list) -> list:
         if len(chunks) <= 4:
@@ -284,6 +318,8 @@ class RAGService:
         chunks = self._chercher_contexte(question)
         chunks = self._reranker_chunks(chunks)
         self.passages_envoyes = chunks
+        if not chunks or 0 < self.score_max < SIMILARITY_THRESHOLD:
+            self._noter_echec(question, conversation)
         question_sure = _neutraliser_balises(question)
 
         if chunks:
@@ -298,14 +334,6 @@ class RAGService:
 
 Analyse ces textes et réponds clairement à la question en citant les articles précis."""
         else:
-            try:
-                LogEchecRAG.objects.create(
-                    question=question,
-                    utilisateur=conversation.utilisateur,
-                    score_max=0.0
-                )
-            except Exception:
-                pass
             user_content = f"""<question>
 {question_sure}
 </question>
@@ -314,6 +342,14 @@ Analyse ces textes et réponds clairement à la question en citant les articles 
 
         messages_api.append({"role": "user", "content": user_content})
         return messages_api
+
+    def _noter_echec(self, question: str, conversation):
+        """Pour le tableau de bord : questions sans texte de loi vraiment proche."""
+        try:
+            LogEchecRAG.objects.create(
+                question=question, utilisateur=conversation.utilisateur, score_max=self.score_max)
+        except Exception:
+            logger.exception("Échec de l'enregistrement d'une question sans réponse")
 
     def _enregistrer_question(self, question: str, conversation):
         """Garde la question AVANT d'appeler l'IA : si elle tombe en panne, rien n'est perdu.
