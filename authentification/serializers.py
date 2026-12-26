@@ -2,8 +2,20 @@ from rest_framework import exceptions, serializers
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import IntegrityError, transaction
 
 User = get_user_model()
+MSG_EMAIL_PRIS = "Cet email est déjà utilisé."
+
+def chercher_par_email(email, **filtres):
+    """Trouve le compte d'une adresse sans tenir compte des majuscules, ou None.
+
+    D'anciens comptes peuvent ne différer que par la casse : l'adresse exacte passe d'abord,
+    puis un compte vérifié, puis le plus ancien (le choix est toujours le même).
+    """
+    email = (email or '').strip()
+    comptes = list(User.objects.filter(email__iexact=email, **filtres).order_by('-email_verifie', 'pk'))
+    return next((u for u in comptes if u.email == email), comptes[0] if comptes else None)
 
 
 def mot_de_passe_correct(user, saisi):
@@ -17,6 +29,9 @@ def mot_de_passe_correct(user, saisi):
 
 
 class InscriptionSerializer(serializers.ModelSerializer):
+    # Champ déclaré à la main : sinon DRF ajoute son propre contrôle d'unicité, sensible à la
+    # casse et au message technique (« Un objet utilisateur avec ce champ… »).
+    email = serializers.EmailField()
     password = serializers.CharField(write_only=True, min_length=8)
 
     class Meta:
@@ -24,8 +39,10 @@ class InscriptionSerializer(serializers.ModelSerializer):
         fields = ['email', 'password']
 
     def validate_email(self, value):
-        if User.objects.filter(email=value).exists():
-            raise serializers.ValidationError("Cet email est déjà utilisé.")
+        # On vérifie exactement la valeur qui sera enregistrée.
+        value = value.lower()
+        if chercher_par_email(value):
+            raise serializers.ValidationError(MSG_EMAIL_PRIS)
         return value
 
     def validate(self, attrs):
@@ -37,12 +54,17 @@ class InscriptionSerializer(serializers.ModelSerializer):
         return attrs
 
     def create(self, validated_data):
-        user = User.objects.create_user(
-            username=validated_data['email'],
-            email=validated_data['email'],
-            password=validated_data['password']
-        )
-        return user
+        try:
+            with transaction.atomic():
+                return User.objects.create_user(
+                    username=validated_data['email'],
+                    email=validated_data['email'],
+                    password=validated_data['password']
+                )
+        except IntegrityError:
+            # Double appui sur « S'inscrire » : les deux demandes ont passé la vérification,
+            # et c'est la base qui refuse la seconde.
+            raise serializers.ValidationError({'email': [MSG_EMAIL_PRIS]})
 
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
@@ -78,9 +100,8 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
             )
 
         # Cherche l'utilisateur par email
-        try:
-            user = User.objects.get(email=email)
-        except User.DoesNotExist:
+        user = chercher_par_email(email)
+        if user is None:
             enregistrer_echec(email)
             raise serializers.ValidationError("Email ou mot de passe incorrect.")
 

@@ -15,7 +15,7 @@ from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from .emails import envoyer_reinitialisation, envoyer_verification
 from .serializers import (ChangePasswordSerializer, CustomTokenObtainPairSerializer,
-                          InscriptionSerializer, UserSerializer)
+                          InscriptionSerializer, UserSerializer, chercher_par_email)
 from .tokens import reset_token, verification_token
 
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
@@ -87,7 +87,7 @@ class RenvoyerVerificationView(APIView):
 
     def post(self, request):
         email = (request.data.get('email') or '').strip()
-        user = User.objects.filter(email__iexact=email, is_active=True, email_verifie=False).first()
+        user = chercher_par_email(email, is_active=True, email_verifie=False)
         if user:
             envoyer_verification(request, user)
         return Response({'message': MSG_ENVOI_GENERIQUE})
@@ -100,7 +100,7 @@ class MotDePasseOublieView(APIView):
 
     def post(self, request):
         email = (request.data.get('email') or '').strip()
-        user = User.objects.filter(email__iexact=email, is_active=True).first()
+        user = chercher_par_email(email, is_active=True)
         if user:
             envoyer_reinitialisation(request, user)
         return Response({'message': MSG_ENVOI_GENERIQUE})
