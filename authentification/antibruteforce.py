@@ -31,7 +31,8 @@ DUREE_ADRESSE_CONNUE = 30 * 24 * 3600
 
 def empreinte(*morceaux):
     texte = '|'.join(str(m or '').strip().lower() for m in morceaux)
-    return salted_hmac('fasox.antibruteforce', texte, algorithm='sha256').hexdigest()
+    # 'replace' : une moitié d'emoji isolée ne doit pas faire planter la connexion.
+    return salted_hmac('fasox.antibruteforce', texte.encode('utf-8', 'replace'), algorithm='sha256').hexdigest()
 
 
 def compter(cle, duree):

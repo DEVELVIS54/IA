@@ -1,4 +1,5 @@
 """FX-09 : un email, un seul compte, quelle que soit la casse."""
+import json
 from unittest import mock
 
 from django.contrib.auth.hashers import MD5PasswordHasher
@@ -61,14 +62,16 @@ class EntreesInvalidesTests(BaseAPITestCase):
     def test_jamais_500(self):
         self.api.raise_request_exception = False
         refresh = str(RefreshToken.for_user(self.creer()))
-        valeurs = (['awa@example.com'], {'a': 1}, 12, 1.5, True, None, 'awa\x00@example.com', '\x00', '', 'é' * 5000)
+        valeurs = (['awa@example.com'], {'a': 1}, 12, 1.5, True, None, 'awa\x00@example.com', '\x00', '\ud83d@example.com', '\ud83d',
+                   '', 'é' * 5000)
         for route in ('inscription', 'connexion', 'mot-de-passe-oublie', 'renvoyer-verification', 'refresh'):
             corps = [{'email': v, 'password': MDP, 'refresh': v} for v in valeurs]
             corps += [{'email': 'awa@example.com', 'password': v} for v in valeurs]
             corps += [[], ['x'], 'texte', 5, {}, None]
             for c in corps:
                 cache.clear()
-                r = self.api.post(f'/api/auth/{route}/', c, format='json')
+                # json.dumps écrit « \ud83d » (moitié d'emoji) tel quel ; format='json' ne sait pas l'envoyer.
+                r = self.api.post(f'/api/auth/{route}/', json.dumps(c), content_type='application/json')
                 self.assertLess(r.status_code, 500, f'{route} {str(c)[:80]}')
         for uid in ('\x00', 'abc', '9' * 400, 'OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5'):
             r = self.client.get('/api/auth/verifier-email/', {'uid': uid, 'token': 'a-b\x00'})
