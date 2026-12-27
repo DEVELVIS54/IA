@@ -2,7 +2,7 @@
 # sentence-transformers ; le modèle d'embedding tourne en ONNX (juridique/services/onnx_encoder.py).
 # requirements.txt ajoute ce qu'il faut pour utiliser sentence-transformers en local.
 # Versions exactes partout : deux builds du même commit installent la même chose.
-Django==5.2.20
+Django==6.1.4
 djangorestframework==3.18.2
 djangorestframework-simplejwt==5.5.1
 django-cors-headers==4.9.0
