@@ -25,11 +25,7 @@ def reveil(request):
 
 
 def _ip_client(group, request):
-    # Derrière le proxy de Render, REMOTE_ADDR est celle du proxy : on prend la dernière
-    # entrée de X-Forwarded-For, ajoutée par le proxy lui-même (non falsifiable par le client).
-    xff = request.META.get('HTTP_X_FORWARDED_FOR', '')
-    if xff:
-        return xff.split(',')[-1].strip()
+    # Vraie adresse du visiteur, déjà rétablie par config.middleware.AdresseReelleMiddleware.
     return request.META.get('REMOTE_ADDR', '')
 
 

@@ -2,6 +2,7 @@
 # Page d'administration FasoX IA : tableau de bord pour l'équipe (staff uniquement).
 # Lecture : staff. Actions destructives ou sensibles : superutilisateur uniquement.
 # Chaque action est enregistrée dans le journal d'administration (LogEntry).
+import logging
 from datetime import timedelta
 
 from django.contrib import messages
@@ -22,7 +23,9 @@ from .models import (
     LogEchecRAG,
     Message,
 )
-from .services.embedding_service import EmbeddingService
+from .services.embedding_service import EmbeddingService, raison_echec
+
+logger = logging.getLogger(__name__)
 
 NB_LIGNES = 30
 
@@ -95,7 +98,8 @@ def indexer_document(request, pk):
     try:
         nb_chunks = EmbeddingService().indexer_document(document)
     except Exception as exc:  # erreur d'extraction, de modèle ou de base
-        messages.error(request, f"Échec de l'indexation de « {document.titre} » : {exc}")
+        logger.exception("Échec de l'indexation du document %s", document.pk)
+        messages.error(request, f"Échec de l'indexation de « {document.titre} » : {raison_echec(exc)}")
     else:
         document.indexe = True
         document.save(update_fields=['indexe'])

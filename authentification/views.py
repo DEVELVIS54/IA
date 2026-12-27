@@ -9,13 +9,17 @@ from django.views.decorators.csrf import csrf_protect
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
-from rest_framework_simplejwt.views import TokenObtainPairView
+from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+
+from .antibruteforce import compter, debloquer, empreinte
+from config.limites import LimiteAnonyme
 
 from .emails import envoyer_reinitialisation, envoyer_verification
-from .serializers import (ChangePasswordSerializer, CustomTokenObtainPairSerializer,
-                          InscriptionSerializer, UserSerializer)
+from .serializers import (ChangePasswordSerializer, CustomTokenObtainPairSerializer, EmailSerializer,
+                          InscriptionSerializer, RenouvellementSerializer, UserSerializer,
+                          chercher_par_email)
 from .tokens import reset_token, verification_token
 
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
@@ -36,28 +40,72 @@ def _revoquer_sessions(user):
 MSG_ENVOI_GENERIQUE = "Si un compte existe avec cette adresse, un email vient d'être envoyé."
 
 
-class InscriptionRateThrottle(AnonRateThrottle):
-    rate = '5/hour'
+EMAILS_PAR_HEURE = 3  # par destinataire
 
 
-class EmailRateThrottle(AnonRateThrottle):
+def _envoi_autorise(user):
+    """Au plus EMAILS_PAR_HEURE emails par heure vers une même personne, quelle que soit l'IP du demandeur.
+
+    Appelé seulement quand un email va vraiment partir. Si un tiers épuise ces envois, la victime
+    n'est pas privée de son compte : elle a reçu des liens valables.
+    """
+    return compter(f'emails_dest:{empreinte(user.email)}', 3600) <= EMAILS_PAR_HEURE
+
+
+# Limites par adresse IP (valeurs dans settings.DEFAULT_THROTTLE_RATES). Chaque classe a son
+# « scope », donc son propre compteur : sans lui, elles partageaient celui des visiteurs anonymes.
+class InscriptionRateThrottle(LimiteAnonyme):
+    scope = 'inscription'
+
+
+class EssaisInscriptionThrottle(LimiteAnonyme):
+    """Toutes les demandes d'inscription, même refusées : freine un robot qui chercherait quels
+    emails ont déjà un compte."""
+    scope = 'essais_inscription'
+
+
+class EmailRateThrottle(LimiteAnonyme):
     scope = 'email'
-    rate = '5/hour'
 
 
-class LoginRateThrottle(AnonRateThrottle):
+class EmailsJourThrottle(LimiteAnonyme):
+    """Plafond commun à toutes les pages qui envoient un email."""
+    scope = 'emails_jour'
+
+
+class RenouvellementRateThrottle(LimiteAnonyme):
+    scope = 'renouvellement'
+
+
+class LoginRateThrottle(LimiteAnonyme):
+    """Par adresse IP ET par compte : deux voisins de réseau mobile ne se gênent pas."""
     scope = 'login'
+
+    def get_ident(self, request):
+        email = request.data.get('email') if isinstance(request.data, dict) else ''
+        return empreinte(super().get_ident(request), email)
+
+
+class LoginIPRateThrottle(LimiteAnonyme):
+    """Par adresse IP seule : arrête un robot qui essaie beaucoup de comptes."""
+    scope = 'login_ip'
 
 
 class InscriptionView(APIView):
     """Crée le compte (email non vérifié) et envoie le lien d'activation. Pas de jeton : il faut d'abord confirmer l'email."""
     permission_classes = [AllowAny]
-    throttle_classes = [InscriptionRateThrottle]
+    # Sans cette ligne, un visiteur connecté échappait à la limite (elle ne vise que les anonymes).
+    authentication_classes = []
+    throttle_classes = [EssaisInscriptionThrottle]
 
     def post(self, request):
         serializer = InscriptionSerializer(data=request.data)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        # Comptées ici, et non à l'entrée : un mot de passe refusé ne prend la place de personne.
+        for limite in (InscriptionRateThrottle(), EmailsJourThrottle()):
+            if not limite.allow_request(request, self):
+                self.throttled(request, limite.wait())
         user = serializer.save()
         envoi_ok = envoyer_verification(request, user)
         return Response({
@@ -71,12 +119,14 @@ class InscriptionView(APIView):
 class RenvoyerVerificationView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
-    throttle_classes = [EmailRateThrottle]
+    throttle_classes = [EmailRateThrottle, EmailsJourThrottle]
 
     def post(self, request):
-        email = (request.data.get('email') or '').strip()
-        user = User.objects.filter(email__iexact=email, is_active=True, email_verifie=False).first()
-        if user:
+        demande = EmailSerializer(data=request.data)
+        demande.is_valid(raise_exception=True)
+        email = demande.validated_data.get('email')
+        user = chercher_par_email(email, is_active=True, email_verifie=False)
+        if user and _envoi_autorise(user):
             envoyer_verification(request, user)
         return Response({'message': MSG_ENVOI_GENERIQUE})
 
@@ -84,12 +134,14 @@ class RenvoyerVerificationView(APIView):
 class MotDePasseOublieView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
-    throttle_classes = [EmailRateThrottle]
+    throttle_classes = [EmailRateThrottle, EmailsJourThrottle]
 
     def post(self, request):
-        email = (request.data.get('email') or '').strip()
-        user = User.objects.filter(email__iexact=email, is_active=True).first()
-        if user:
+        demande = EmailSerializer(data=request.data)
+        demande.is_valid(raise_exception=True)
+        email = demande.validated_data.get('email')
+        user = chercher_par_email(email, is_active=True)
+        if user and _envoi_autorise(user):
             envoyer_reinitialisation(request, user)
         return Response({'message': MSG_ENVOI_GENERIQUE})
 
@@ -135,9 +187,10 @@ def reinitialiser_mot_de_passe(request):
     if request.method != 'POST':
         return _page(request, 'Nouveau mot de passe', 'Choisissez un mot de passe d\'au moins 8 caractères.', formulaire=True)
 
-    nouveau = request.POST.get('nouveau', '')
+    # Sans les espaces du début et de la fin, comme à l'inscription (voir mot_de_passe_correct).
+    nouveau = request.POST.get('nouveau', '').strip()
     erreurs = []
-    if nouveau != request.POST.get('confirmation', ''):
+    if nouveau != request.POST.get('confirmation', '').strip():
         erreurs.append('Les deux mots de passe ne correspondent pas.')
     elif len(nouveau) < 8:
         erreurs.append('Le mot de passe doit contenir au moins 8 caractères.')
@@ -154,12 +207,18 @@ def reinitialiser_mot_de_passe(request):
     user.email_verifie = True  # recevoir le lien prouve que l'adresse lui appartient
     user.save(update_fields=['password', 'email_verifie'])
     _revoquer_sessions(user)
+    debloquer(user.email, request.META.get('REMOTE_ADDR', ''))
     return _page(request, 'Mot de passe modifié', 'Vous pouvez vous connecter avec votre nouveau mot de passe.', succes=True)
 
 
 class CustomTokenObtainPairView(TokenObtainPairView):
-    throttle_classes = [LoginRateThrottle]
+    throttle_classes = [LoginRateThrottle, LoginIPRateThrottle]
     serializer_class = CustomTokenObtainPairSerializer
+
+
+class RenouvellementView(TokenRefreshView):
+    throttle_classes = [RenouvellementRateThrottle]
+    serializer_class = RenouvellementSerializer
 
 
 class MeView(APIView):
@@ -178,5 +237,9 @@ class ChangePasswordView(APIView):
             request.user.set_password(serializer.validated_data['new_password'])
             request.user.save()
             _revoquer_sessions(request.user)
-            return Response({'message': 'Mot de passe modifié.'})
+            # Toutes les sessions viennent d'être coupées : on en rouvre une pour la personne
+            # qui vient de prouver son identité.
+            refresh = RefreshToken.for_user(request.user)
+            return Response({'message': 'Mot de passe modifié.',
+                             'access': str(refresh.access_token), 'refresh': str(refresh)})
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)

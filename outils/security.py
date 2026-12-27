@@ -4,7 +4,7 @@ Usage (PowerShell) :
     $env:FASOX_BASE_URL="http://127.0.0.1:8000/api"
     $env:FASOX_EMAIL_1="..."; $env:FASOX_PASS_1="..."
     $env:FASOX_EMAIL_2="..."; $env:FASOX_PASS_2="..."
-    python security.py
+    python outils/security.py
 
 Les identifiants ne sont JAMAIS écrits dans ce fichier : ils viennent des variables
 d'environnement ci-dessus. Utiliser uniquement des comptes de test, sur un serveur de test.
