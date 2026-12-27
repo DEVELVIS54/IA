@@ -2,5 +2,5 @@
 # Fichier en UTF-8 : l'ancien, en UTF-16, était illisible pour Git et de nombreux outils.
 -r requirements-render.txt
 redis==7.4.0
-sentence-transformers==5.6.0
+sentence-transformers==6.3.0
 transformers==5.25.0
