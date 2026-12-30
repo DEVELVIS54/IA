@@ -1,14 +1,11 @@
-from io import StringIO
 from unittest import mock
 
 import numpy as np
 from django.core.cache import cache
-from django.core.management import CommandError, call_command
 from django.db import DatabaseError
 from django.db.models.query import QuerySet
 from django.test import TestCase, override_settings
 
-from .management.commands.indexer_nouveaux import NOUVEAUX
 from .models import ChunkDocument, DocumentJuridique
 from .outils_tests import LOCMEM, vecteur
 from .services import embedding_service
@@ -57,31 +54,6 @@ class IndexerDocumentTests(IndexationTestCase):
     def test_remplacement_complet(self):
         self.assertEqual(EmbeddingService().indexer_document(self.document), 150)
         self.assertEqual(self.document.chunks.count(), 150)
-
-
-class IndexerNouveauxTests(IndexationTestCase):
-    def lancer(self):
-        call_command('indexer_nouveaux', stdout=StringIO())
-
-    def test_panne_visible_puis_reessai(self):
-        with coupure_au_deuxieme_lot(), self.assertRaisesMessage(CommandError, 'Indexation incomplète'):
-            self.lancer()
-        self.assertEqual(ChunkDocument.objects.count(), 0)
-        self.lancer()
-        self.assertEqual(DocumentJuridique.objects.filter(indexe=True).count(), len(NOUVEAUX))
-        self.assertEqual(ChunkDocument.objects.count(), 150)
-
-    def test_statut_applique_des_la_premiere_indexation(self):
-        self.lancer()
-        self.assertTrue(DocumentJuridique.objects.filter(titre__contains='version de 2012, à vérifier').exists())
-
-    def test_modele_non_charge_si_tout_est_present(self):
-        self.lancer()
-        DocumentJuridique.objects.update(titre='Constitution (titre corrigé à la main)')
-        self.get_model.reset_mock()
-        self.lancer()
-        self.get_model.assert_not_called()
-        self.assertEqual(DocumentJuridique.objects.count(), len(NOUVEAUX))
 
 
 class CleDesVecteursTests(IndexationTestCase):

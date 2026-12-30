@@ -75,6 +75,7 @@ class DocumentJuridique(models.Model):
         ('uemoa', 'Règlements UEMOA'),
         ('jurisprudence', 'Jurisprudence'),
         ('constitution', 'Constitution'),
+        ('impots', 'Impôts'),
     ]
     titre = models.CharField(max_length=300)
     categorie = models.CharField(max_length=50, choices=CATEGORIES)

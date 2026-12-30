@@ -53,10 +53,31 @@ pour l'administration. Détail des seuils : `authentification/antibruteforce.py`
   Activé par `EMBEDDING_BACKEND=onnx` ; en local/Docker, sentence-transformers reste utilisé.
 - 1 worker et 20 threads : une réponse en cours d'écriture occupe un thread, et il doit en rester
   pour les autres visiteurs.
-- Corpus déjà indexé : `corpus/corpus.json.gz`, chargé dans une base vide par
-  `python manage.py charger_corpus`. Le régénérer après une nouvelle indexation locale : export de
-  `juridique_documentjuridique` et `juridique_chunkdocument` (voir l'historique du commit).
+- Textes de loi déjà indexés : `corpus/corpus.json.gz`, chargé par `python manage.py charger_corpus`
+  à chaque mise en ligne (seulement les textes absents de la base).
 - Cache : Redis si `REDIS_URL` (Docker), sinon cache en base (`createcachetable`).
+
+## Mettre à jour une loi
+
+1. Télécharger le PDF sur un site officiel (assembleenationale.bf, legiburkina.gov.bf, dgi.bf, dgre.gov.bf)
+   et vérifier qu'elle est promulguée.
+2. Ajouter le PDF dans `corpus/extraire_textes.py` avec un **nouveau** nom de sortie (`penal-2027`), puis
+   le lancer. Il signale les articles manquants. **Relire** `corpus/textes/penal-2027.txt`.
+3. Remplacer l'ancienne ligne dans `TEXTES` (`construire_corpus.py`), et marquer l'ancien texte
+   `retire=True` dans `juridique/services/statuts_textes.py`.
+4. `python manage.py construire_corpus`, `charger_corpus`, puis `evaluer_recherche` pour comparer.
+
+Les anciens textes restent en base, mais ne sont plus jamais envoyés à l'IA.
+
+| Texte | Source | Réserve |
+|---|---|---|
+| Constitution, octobre 2024 | dgre.gov.bf | révision du 20 janvier 2026 (004-2026/ALT) non incluse : publiée en scan |
+| Code pénal 025-2018/AN + 044-2019/AN | assembleenationale.bf | nouveau code voté le 20 octobre 2026 ; article 524-6 de 2019 absent du PDF |
+| Procédure pénale 009-2025/ALT | assembleenationale.bf | PDF scanné : fautes de lecture possibles |
+| Personnes et famille 012-2025/ALT | assembleenationale.bf | PDF scanné : fautes de lecture possibles |
+| Travail 013-2026/ALP | assembleenationale.bf | PDF scanné : fautes de lecture possibles |
+| Impôts, édition 2026 | dgi.bf | sans les arrêtés d'application ; à refaire chaque année |
+| Code civil | ancien fichier | non revu ; le Code des personnes et de la famille l'emporte |
 
 ## Notes
 

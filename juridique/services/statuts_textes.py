@@ -1,8 +1,8 @@
 # juridique/services/statuts_textes.py
 """Statut des textes de loi chargés : abrogé, provisoire ou à vérifier.
 
-Une partie du corpus n'est plus en vigueur. Tant que les textes actuels ne sont pas chargés,
-le site doit le dire. On reconnaît un texte par son champ `fichier`, car son titre change :
+Un texte remplacé est retiré de la recherche ; un texte utilisé avec une réserve doit le dire.
+On reconnaît un texte par son champ `fichier`, car son titre change :
 la mention est AJOUTÉE entre parenthèses à la fin du titre, qui reste donc lisible et peut
 être retrouvé avec `titre_origine`.
 
@@ -24,47 +24,45 @@ class Statut:
 
 
 STATUTS = {
-    'documents_juridiques/Code_Penal.pdf': Statut(
-        mention='version de 1996, abrogé par la loi 025-2018/AN',
-        avertissement="Le Code pénal consulté est celui de 1996, abrogé par la loi 025-2018/AN. "
-                      "Les numéros d'articles et les peines ont pu changer.",
+    # ── Textes utilisés, avec une réserve ──
+    'corpus/textes/penal-2018.txt': Statut(
+        mention="à vérifier : un nouveau Code pénal a été voté le 20 octobre 2026",
+        avertissement="Le Code pénal consulté est celui de 2018, modifié en 2019. Un nouveau Code pénal a été "
+                      "voté le 20 octobre 2026 : vérifiez s'il est entré en vigueur, car les peines et les "
+                      "numéros d'articles peuvent changer.",
         noms=('code penal',),
-        deja_dit=('025-2018', 'abroge'),
+        deja_dit=('nouveau code penal', 'octobre 2026'),
     ),
-    'documents_juridiques/CODE PROCEDURE PENALE.pdf': Statut(
-        mention='ordonnance 68-7 de 1968, abrogé par la loi 040-2019/AN',
-        avertissement="Le Code de procédure pénale consulté est celui de 1968, abrogé par la loi "
-                      "040-2019/AN. Les règles et les délais ont pu changer.",
-        noms=('code de procedure penale', 'procedure penale'),
-        deja_dit=('040-2019', 'abroge'),
-    ),
-    'documents_juridiques/Nouveau-Code-de-la-famille.pdf': Statut(
-        mention="projet de loi d'août 2025, texte non définitif",
-        avertissement="Le Code de la famille consulté est un projet de loi d'août 2025, pas la loi "
-                      "votée. Le texte définitif peut être différent.",
-        noms=('code de la famille', 'code des personnes et de la famille'),
-        deja_dit=('projet de loi', 'aout 2025'),
-    ),
-    'documents_juridiques/CODE-GENERAL-DES-IMPOTS-2021.pdf': Statut(
-        mention='édition 2021, à vérifier',
-        avertissement="Le Code des impôts consulté est l'édition 2021. "
-                      "Les taux et les règles ont pu changer depuis.",
-        noms=('code general des impots', 'code des impots', 'cgi'),
-        deja_dit=('édition 2021',),
-    ),
-    'documents_juridiques/Constitution_Burkina_Faso.pdf': Statut(
-        mention='version de 2012, à vérifier',
-        avertissement="La Constitution consultée est une version de 2012. "
-                      "Elle a pu être modifiée depuis : vérifiez le texte actuel.",
+    'corpus/textes/constitution-2024.txt': Statut(
+        mention='à vérifier : révisée par la loi 004-2026/ALT du 20 janvier 2026, non incluse',
+        avertissement="La Constitution consultée est la version d'octobre 2024. Elle a été révisée le "
+                      "20 janvier 2026 (loi 004-2026/ALT) : vérifiez si l'article a changé.",
         noms=('constitution',),
-        deja_dit=('version de 2012',),
+        deja_dit=('janvier 2026',),
     ),
-    # Malgré son nom, ce fichier contient 2 pages d'extraits de la loi de 2004. Le vrai code
-    # de 2008 est déjà dans le corpus : il abroge celui-ci.
+    'corpus/textes/impots-2026.txt': Statut(
+        mention='à vérifier : la loi de finances change des règles chaque année',
+        avertissement="Le Code des impôts consulté est l'édition 2026. La loi de finances change des taux et "
+                      "des règles chaque année : vérifiez-les auprès de la Direction générale des impôts.",
+        noms=('code general des impots', 'code des impots', 'cgi'),
+        deja_dit=('edition 2026',),
+    ),
+    # ── Textes remplacés : gardés en base, jamais envoyés à l'IA ──
+    'documents_juridiques/Code_Penal.pdf': Statut(
+        mention='version de 1996, abrogé par la loi 025-2018/AN', retire=True),
+    'documents_juridiques/CODE PROCEDURE PENALE.pdf': Statut(
+        mention='ordonnance 68-7 de 1968, abrogé par la loi 040-2019/AN', retire=True),
+    'documents_juridiques/Nouveau-Code-de-la-famille.pdf': Statut(
+        mention="projet de loi d'août 2025, texte non définitif", retire=True),
+    'documents_juridiques/CODE-GENERAL-DES-IMPOTS-2021.pdf': Statut(
+        mention='édition 2021, à vérifier', retire=True),
+    'documents_juridiques/Constitution_Burkina_Faso.pdf': Statut(
+        mention='version de 2012, à vérifier', retire=True),
+    'documents_juridiques/22-08-2021-C7-Loi_28-2008AN_du_13_mai_2008_portant_code_du_travail__XL9uNhB.pdf': Statut(
+        mention='loi 028-2008/AN, abrogée par la loi 013-2026/ALP', retire=True),
+    # Malgré son nom, ce fichier contient 2 pages d'extraits de la loi de 2004.
     'documents_juridiques/Code_du_Travail_2008.pdf': Statut(
-        mention='extraits de la loi 033-2004/AN, abrogée par la loi 28-2008/AN',
-        retire=True,
-    ),
+        mention='extraits de la loi 033-2004/AN, abrogée par la loi 28-2008/AN', retire=True),
 }
 
 FICHIERS_RETIRES = [f for f, s in STATUTS.items() if s.retire]

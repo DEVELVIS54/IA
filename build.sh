@@ -24,7 +24,6 @@ python manage.py migrate --noinput
 python manage.py createcachetable
 python manage.py creer_admin
 python manage.py charger_corpus
-python manage.py indexer_nouveaux
 
 # Ménage : jetons de connexion et sessions expirés, que Django ne supprime jamais seul.
 # Un ménage raté n'empêche pas la mise en ligne : il sera refait au prochain build.
