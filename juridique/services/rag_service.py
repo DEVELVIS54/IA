@@ -2,6 +2,7 @@ import functools
 import hashlib
 import json
 import logging
+import math
 import re
 from collections import defaultdict
 from django.core.cache import cache
@@ -9,7 +10,7 @@ from django.conf import settings
 from pgvector.django import CosineDistance
 from django.contrib.postgres.search import SearchQuery, SearchRank, SearchVectorField
 from django.db import connection, transaction
-from django.db.models import F
+from django.db.models import Count, F, Q
 from django.db.models.expressions import RawSQL
 from django.utils import timezone
 from juridique.models import ChunkDocument, Conversation, Message, LogEchecRAG
@@ -103,7 +104,8 @@ Réponds UNIQUEMENT avec un JSON : {{"queries": ["reformulation1", "reformulatio
 Question : {question}"""
 
 SIMILARITY_THRESHOLD = 0.30
-TOP_K = 8
+TOP_K = 20     # passages retenus par chaque recherche, avant mélange
+ENVOYES = 10   # passages envoyés à l'IA : un article chacun, 250 mots au plus
 
 # Taille de ce qui part à l'IA, en caractères (environ 4 par token). Le quota gratuit de Groq
 # est d'environ 8 000 tokens par minute : au-delà, la question serait refusée.
@@ -111,7 +113,7 @@ ENVOI_MAX = 28000
 DOCUMENT_MAX = 8000          # part réservée au PDF de l'utilisateur dans les questions de suivi
 SUITE_ABSENTE = ("\n[...LA SUITE DU DOCUMENT N'EST PAS FOURNIE : dis-le à l'utilisateur si la réponse "
                  "peut s'y trouver...]")
-PASSAGES_AVEC_DOCUMENT = 3   # au lieu de 6, pour laisser la place au PDF
+PASSAGES_AVEC_DOCUMENT = 5   # au lieu de 10, pour laisser la place au PDF
 
 # Sépare, dans le premier message d'une analyse, la phrase affichée et le texte brut du PDF.
 # Le site web s'en sert pour masquer ce texte (models.dart) : ne pas le modifier.
@@ -180,8 +182,8 @@ class RAGService:
         return bool(FORMULES_POLITESSE.search(q)) and not reste
 
     def _get_cache_key(self, question: str) -> str:
-        # v7 : écarte les réponses mises en cache avant l'affichage du statut des lois.
-        return f"fasox_v7_{hashlib.md5(question.lower().strip().encode()).hexdigest()}"
+        # v8 : écarte les réponses mises en cache avec les anciennes lois.
+        return f"fasox_v8_{hashlib.md5(question.lower().strip().encode()).hexdigest()}"
 
     def _expand_query(self, question: str) -> list:
         try:
@@ -269,16 +271,20 @@ class RAGService:
         if not mots:
             return []
         requete = SearchQuery(' | '.join(mots), config='french', search_type='raw')
-        return list(
-            self._passages()
-            .alias(recherche=COLONNE_RECHERCHE)
-            .filter(recherche=requete)
-            # F(...) et non 'recherche' : avec un simple nom, Django recalculerait to_tsvector à
-            # chaque question (0,5 s au lieu de 4 ms). normalization=2 : divise par la longueur,
-            # sinon les longs passages gagnent.
-            .annotate(rang=SearchRank(F('recherche'), requete, normalization=2))
-            .order_by('-rang', 'id')[:TOP_K]
-        )
+        trouves = self._passages().alias(recherche=COLONNE_RECHERCHE).filter(recherche=requete)
+        # Un mot rare (« casier ») en dit plus qu'un mot courant (« employeur ») : chaque mot pèse
+        # selon le nombre de passages qui le contiennent.
+        requetes = [SearchQuery(m, config='french', search_type='raw') for m in mots]
+        comptes = trouves.aggregate(total=Count('id'), **{
+            f'mot{i}': Count('id', filter=Q(recherche=r)) for i, r in enumerate(requetes)})
+        total = self._passages().count()
+        # F(...) et non 'recherche' : avec un simple nom, Django recalculerait to_tsvector à chaque
+        # question (0,5 s au lieu de 4 ms). normalization=1 : un long passage est un peu freiné.
+        notes = [SearchRank(F('recherche'), r, normalization=1) * math.log(1 + total / comptes[f'mot{i}'])
+                 for i, r in enumerate(requetes) if comptes[f'mot{i}']]
+        if not notes:
+            return []
+        return list(trouves.annotate(rang=sum(notes[1:], notes[0])).order_by('-rang', 'id')[:TOP_K])
 
     @staticmethod
     def _fusionner(listes: list) -> list:
@@ -301,7 +307,7 @@ class RAGService:
             if snippet not in seen_content:
                 seen_content.add(snippet)
                 filtered.append(c)
-        return filtered[:6]
+        return filtered[:ENVOYES]
 
     def _construire_contexte(self, chunks: list) -> str:
         docs_dict = {}
