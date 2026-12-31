@@ -8,6 +8,8 @@ from rest_framework import status, generics
 from rest_framework.permissions import IsAuthenticated
 from django.http import StreamingHttpResponse
 from django.utils import timezone
+from authentification.deux_facteurs import session_verifiee
+
 from . import quotas
 from .models import Conversation, Message, FeedbackMessage, LogEchecRAG
 from .services.client_ia import IAOccupee
@@ -258,7 +260,9 @@ class LogEchecRAGView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        if not request.user.is_staff:
+        # Un jeton de l'appli ne prouve pas la double authentification : il faut aussi la
+        # session de l'administration où le code du téléphone a été donné.
+        if not (request.user.is_staff and session_verifiee(request)):
             return Response({'erreur': 'Accès refusé.'}, status=status.HTTP_403_FORBIDDEN)
         logs = LogEchecRAG.objects.order_by('-created_at')[:50]
         data = [{

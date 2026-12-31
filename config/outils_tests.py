@@ -3,6 +3,15 @@ from django.core.cache import caches
 from django.core.cache.backends.locmem import LocMemCache
 from django.test import override_settings
 
+def connecter_admin(client, user):
+    """Connexion complète à l'administration : mot de passe ET code du téléphone (SEC-11)."""
+    from authentification.deux_facteurs import CLE_OK
+    client.force_login(user)
+    session = client.session
+    session[CLE_OK] = user.pk
+    session.save()
+
+
 class LocMemAvecSecurite(LocMemCache):
     """Cache des tests : le vider (cache.clear() au début d'un test) vide aussi celui des verrous,
     sinon les essais de connexion d'un test compteraient dans le suivant."""

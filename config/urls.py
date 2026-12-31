@@ -5,6 +5,8 @@ from django.conf.urls.static import static
 from django.http import HttpResponse
 from django_ratelimit.decorators import ratelimit
 
+from authentification import deux_facteurs
+
 
 def healthz(request):
     """Sonde de santé pour l'hébergeur : ne touche pas la base."""
@@ -36,6 +38,9 @@ admin.site.login = ratelimit(key=_ip_client, rate='10/m', method='POST', block=T
 urlpatterns = [
     path('healthz/', healthz),
     path('reveil/', reveil),
+    # Avant admin/ : sinon l'administration de Django prendrait ces adresses pour les siennes.
+    path('admin/2fa/', deux_facteurs.verifier, name='deux-facteurs'),
+    path('admin/2fa/activer/', deux_facteurs.activer, name='deux-facteurs-activer'),
     path('admin/', admin.site.urls),
     path('gestion/', include('juridique.gestion_urls')),
     path('api/auth/', include('authentification.urls')),    
