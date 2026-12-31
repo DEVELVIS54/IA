@@ -6,6 +6,8 @@ from django.contrib.admin.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.test import TestCase, override_settings
 
+from config.outils_tests import connecter_admin
+
 from .models import Conversation, DocumentJuridique, FeedbackMessage, LogEchecRAG, Message
 from .outils_tests import LOCMEM, User
 from .services import embedding_service
@@ -24,7 +26,14 @@ class TableauDeBordTests(TestCase):
         self.awa = User.objects.create_user(username='awa', email='awa@example.com', password='x')
         self.conversation = Conversation.objects.create(utilisateur=self.awa, titre=SECRET)
         Message.objects.create(conversation=self.conversation, role='user', contenu=SECRET)
-        self.client.force_login(self.chef)
+        connecter_admin(self.client, self.chef)
+
+    def test_sans_le_code_du_telephone_rien_n_est_visible(self):
+        autre_navigateur = self.client_class()
+        autre_navigateur.force_login(self.chef)  # mot de passe seul, sans le code
+        r = autre_navigateur.get(PAGE)
+        self.assertEqual(r.status_code, 302)
+        self.assertNotIn(SECRET, r.content.decode())
 
     def page(self):
         return self.client.get(PAGE).content.decode()

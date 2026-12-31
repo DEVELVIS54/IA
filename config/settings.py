@@ -47,6 +47,8 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    # Code du téléphone exigé pour /admin/ et /gestion/ (double authentification des comptes staff).
+    'authentification.deux_facteurs.DeuxFacteursMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'config.middleware.EnTetesSecuriteMiddleware',

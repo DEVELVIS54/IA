@@ -1,0 +1,66 @@
+{% load static %}<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Double authentification · FasoX IA</title>
+<link rel="icon" type="image/svg+xml" href="{% static 'juridique/logo.svg' %}">
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#1C1C1C;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:20px}
+.carte{width:100%;max-width:460px;background:#262626;border-radius:20px;padding:32px}
+.marque{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;margin-bottom:24px}.marque span{color:#FCD116}
+h1{font-size:22px;margin:0 0 10px}p,li{color:#ffffffb3;line-height:1.55}p{margin:0 0 16px}ol{padding-left:20px;margin:0 0 16px}
+label{display:block;font-size:14px;margin:14px 0 6px;color:#ffffffcc}
+input{width:100%;padding:13px 14px;border-radius:12px;border:1.5px solid #8a8a8a;background:#1C1C1C;color:#fff;font-size:20px;letter-spacing:.15em}
+input:focus{outline:none;border-color:#FCD116}
+.btn{display:block;width:100%;margin-top:22px;padding:14px;border:0;border-radius:12px;background:#FCD116;color:#0A0A0A;font-weight:700;font-size:16px;text-align:center;text-decoration:none;cursor:pointer}
+.lien{background:none;border:0;color:#FCD116;cursor:pointer;padding:0;font-size:14px;text-decoration:underline}
+.erreur{background:#EF2B2D22;color:#ff8a8b;border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:12px}
+.info{background:#5BD08A22;color:#9be6b8;border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:12px}
+.qr{background:#fff;border-radius:12px;padding:8px;width:fit-content;margin:0 auto 12px}.qr svg{display:block;width:220px;height:auto}
+.secret{font-family:ui-monospace,Consolas,monospace;font-size:15px;background:#1C1C1C;border-radius:10px;padding:10px;text-align:center;word-break:break-all;margin-bottom:8px}
+.codes{font-family:ui-monospace,Consolas,monospace;font-size:17px;display:grid;grid-template-columns:1fr 1fr;gap:8px;background:#1C1C1C;border-radius:12px;padding:14px;margin-bottom:16px}
+</style></head>
+<body><main class="carte">
+<div class="marque"><img src="{% static 'juridique/logo.svg' %}" alt="" width="36" height="36"><div>Faso<span>X IA</span></div></div>
+
+{% if mode == 'verifier' %}
+<h1>Code de vérification</h1>
+<p>Ouvrez votre appli d'authentification et entrez le code à 6 chiffres de FasoX IA. Téléphone perdu ? Entrez un de vos codes de secours ({{ restants }} restant{{ restants|pluralize }}).</p>
+{% if erreur %}<div class="erreur" role="alert">{{ erreur }}</div>{% endif %}
+<form method="post">{% csrf_token %}
+  <input type="hidden" name="next" value="{{ suite }}">
+  <label for="code">Code</label>
+  <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="11" required autofocus>
+  <button class="btn" type="submit">Vérifier</button>
+</form>
+
+{% elif mode == 'activer' %}
+<h1>Activer la double authentification</h1>
+<p>Obligatoire pour l'administration. Il faut une appli d'authentification sur votre téléphone : Google Authenticator, Microsoft Authenticator, Aegis ou 2FAS.</p>
+{% if erreur %}<div class="erreur" role="alert">{{ erreur }}</div>{% endif %}
+{% if info %}<div class="info">{{ info }}</div>{% endif %}
+<ol>
+  <li>Dans l'appli, ajoutez un compte et scannez ce QR code.</li>
+</ol>
+<div class="qr">{{ qr|safe }}</div>
+<p style="font-size:14px">Pas de caméra ? Choisissez « Saisir une clé » et tapez :</p>
+<div class="secret">{{ secret }}</div>
+<form method="post">{% csrf_token %}
+  <input type="hidden" name="next" value="{{ suite }}">
+  <label for="code_appli">2. Code à 6 chiffres affiché par l'appli</label>
+  <input id="code_appli" name="code_appli" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
+  <label for="code_email">3. Code reçu par email ({{ email }})</label>
+  <input id="code_email" name="code_email" inputmode="numeric" maxlength="7" required>
+  <button class="btn" type="submit">Activer</button>
+</form>
+<form method="post" style="margin-top:14px">{% csrf_token %}
+  <input type="hidden" name="next" value="{{ suite }}">
+  <button class="lien" type="submit" name="action" value="envoyer">Renvoyer le code par email</button>
+</form>
+
+{% elif mode == 'codes_secours' %}
+<h1>Double authentification activée</h1>
+<p><strong style="color:#fff">Recopiez ces codes de secours maintenant</strong> : ils ne seront plus jamais affichés. Chacun ouvre l'administration une seule fois si vous perdez votre téléphone. Gardez-les hors du téléphone (papier, gestionnaire de mots de passe).</p>
+<div class="codes">{% for c in codes %}<span>{{ c }}</span>{% endfor %}</div>
+<a class="btn" href="{{ suite }}">J'ai recopié mes codes, continuer</a>
+{% endif %}
+</main></body></html>
