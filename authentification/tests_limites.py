@@ -47,9 +47,12 @@ class CompteursSeparesTests(BaseAPITestCase):
         for i in range(25):
             self.assertEqual(self.poster('inscription', email=f'e{i}@example.com', password='12345678').status_code, 400)
         self.assertEqual(self.poster('inscription', email='awa@example.com', password=MDP).status_code, 201)
-        # … mais un robot ne peut pas essayer sans fin.
-        codes = [self.poster('inscription', email='awa@example.com', password=MDP).status_code for _ in range(35)]
-        self.assertEqual(codes, [400] * 34 + [429])
+        # … mais un robot ne peut pas essayer sans fin. Une adresse déjà inscrite reçoit la même
+        # réponse qu'une nouvelle (SEC-03) et compte comme une inscription : 19 places restent.
+        codes = [self.poster('inscription', email='awa@example.com', password=MDP).status_code for _ in range(20)]
+        self.assertEqual(codes, [201] * 19 + [429])
+        codes = [self.poster('inscription', email='x', password=MDP).status_code for _ in range(15)]
+        self.assertEqual(codes, [400] * 14 + [429])  # 60 essais au total, même refusés
 
     def test_l_attente_annoncee_est_juste(self):
         for _ in range(60):

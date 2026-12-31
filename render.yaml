@@ -21,7 +21,9 @@ services:
       --timeout 180 --max-requests 2000 --max-requests-jitter 200
       --access-logfile - --access-logformat '%(m)s %(U)s %(s)s %(B)s octets %(L)s s'
     healthCheckPath: /healthz/
-    autoDeployTrigger: commit
+    # Mise en ligne seulement si les tests GitHub (CI) sont verts : un commit cassé, ou glissé
+    # par un compte GitHub volé sans passer les tests, ne part pas en production.
+    autoDeployTrigger: checksPass
     envVars:
       - key: PYTHON_VERSION
         value: 3.13.18

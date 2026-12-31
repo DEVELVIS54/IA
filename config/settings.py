@@ -100,10 +100,18 @@ AUTH_PASSWORD_VALIDATORS = [
         'CommonPasswordValidator',           # parmi les 20 000 plus utilisés au monde
         'NumericPasswordValidator',          # que des chiffres
     )
-]
+] + [{'NAME': 'authentification.validateurs.MotDePasseFuiteValidator'}]  # déjà publié dans une fuite
+# Contrôle en ligne (Pwned Passwords) : actif en production, coupé sur un PC et pendant les tests.
+VERIFIER_MOTS_DE_PASSE_FUITES = config('VERIFIER_MOTS_DE_PASSE_FUITES', default=not DEBUG, cast=bool)
 
 REST_FRAMEWORK = {
     'EXCEPTION_HANDLER': 'config.erreurs.gerer_erreur',
+    # Les trois lecteurs habituels de DRF ; le JSON refuse proprement un texte imbriqué à l'infini.
+    'DEFAULT_PARSER_CLASSES': (
+        'config.parseurs.JSONParserSur',
+        'rest_framework.parsers.FormParser',
+        'rest_framework.parsers.MultiPartParser',
+    ),
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'rest_framework_simplejwt.authentication.JWTAuthentication',
     ),
@@ -126,6 +134,13 @@ REST_FRAMEWORK = {
         'email': '20/hour',         # mot de passe oublié, renvoi du lien
         'emails_jour': '60/day',    # ces trois pages réunies (quota gratuit de Brevo : 300 par jour)
         'renouvellement': '120/hour',
+        # Pour tout le site, toutes adresses confondues (config/limites.py, LimiteSite) : un
+        # robot qui change d'adresse IP à chaque demande échappe aux limites ci-dessus.
+        'inscriptions_site': config('LIMITE_INSCRIPTIONS_SITE', default='150/hour'),
+        # Brevo gratuit : 300 emails par jour. Les liens « mot de passe oublié » ont leur part à
+        # eux : une vague de fausses inscriptions ne peut pas empêcher un vrai client de rentrer.
+        'emails_verification_site': config('LIMITE_EMAILS_VERIFICATION_SITE', default='220/day'),
+        'emails_reinitialisation_site': config('LIMITE_EMAILS_REINITIALISATION_SITE', default='70/day'),
     },
     # X-Forwarded-For est réécrit ou supprimé par AdresseReelleMiddleware : il ne contient
     # jamais plus d'une adresse, la vraie.
@@ -158,6 +173,9 @@ X_FRAME_OPTIONS = 'DENY'
 SECURE_BROWSER_XSS_FILTER = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = 'strict-origin-when-cross-origin'
+# Seuls l'administration et /gestion/ utilisent des sessions (les applis ont des jetons) :
+# une session d'administrateur oubliée sur un PC partagé ne reste ouverte que 8 heures, pas 2 semaines.
+SESSION_COOKIE_AGE = 8 * 3600
 
 if not config('DEBUG', default=False, cast=bool):
     SECURE_SSL_REDIRECT = True
@@ -233,7 +251,15 @@ if REDIS_URL:
                 'CLIENT_CLASS': 'django_redis.client.DefaultClient',
             },
             'TIMEOUT': 3600,
-        }
+        },
+        # Verrous de connexion (authentification/antibruteforce.py) : préfixe à part.
+        'securite': {
+            'BACKEND': 'django_redis.cache.RedisCache',
+            'LOCATION': REDIS_URL,
+            'KEY_PREFIX': 'securite',
+            'OPTIONS': {'CLIENT_CLASS': 'django_redis.client.DefaultClient'},
+            'TIMEOUT': 3600,
+        },
     }
 else:
     CACHES = {
@@ -243,8 +269,16 @@ else:
             'LOCATION': 'fasox_cache',
             'TIMEOUT': 3600,
             # 300 par défaut : au-delà, Django effaçait des verrous de sécurité encore valables.
-            'OPTIONS': {'MAX_ENTRIES': 10000},
-        }
+            'OPTIONS': {'MAX_ENTRIES': 50000},
+        },
+        # Verrous de connexion à part (authentification/antibruteforce.py, securite()) : un robot
+        # qui remplit le cache ordinaire, une adresse IP après l'autre, ne peut plus les faire effacer.
+        'securite': {
+            'BACKEND': 'config.cache.CacheBaseCompteursExacts',
+            'LOCATION': 'fasox_cache_securite',
+            'TIMEOUT': 3600,
+            'OPTIONS': {'MAX_ENTRIES': 200000},
+        },
     }
     # django-ratelimit préfère Redis/Memcached ; le cache en base convient pour une démo.
     SILENCED_SYSTEM_CHECKS = ['django_ratelimit.E003', 'django_ratelimit.W001']

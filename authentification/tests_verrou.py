@@ -111,7 +111,7 @@ class VerrouAdminTests(ScenariosVerrou, BaseAPITestCase):
 
 class VerrouSimultaneTests(TransactionTestCase):
     def test_essais_simultanes_pas_plus_de_cinq_mots_de_passe_verifies(self):
-        cache.clear()
+        antibruteforce.securite().clear()
 
         def essai(_):
             try:
@@ -123,12 +123,29 @@ class VerrouSimultaneTests(TransactionTestCase):
             self.assertEqual(sum(pool.map(essai, range(40))), 5)
 
     def test_cles_sans_adresse_en_clair(self):
-        cache.clear()
+        antibruteforce.securite().clear()
         antibruteforce.demander_essai('awa@example.com', ATTAQUANT)
         from django.db import connection
         with connection.cursor() as c:
-            c.execute('SELECT cache_key FROM fasox_cache')
+            c.execute('SELECT cache_key FROM fasox_cache_securite')
             cles = ' '.join(l[0] for l in c.fetchall())
         self.assertIn('login_', cles)
         self.assertNotIn('awa', cles)
         self.assertNotIn(ATTAQUANT, cles)
+
+
+class CacheSepareTests(TransactionTestCase):
+    """SEC-08 : remplir le cache ordinaire n'efface plus les verrous de connexion."""
+
+    def test_saturer_le_cache_ordinaire_ne_libere_pas_l_attaquant(self):
+        from django.core.cache import caches
+        securite = antibruteforce.securite()
+        self.assertIsNot(securite, caches['default'])
+        securite.clear()
+        for _ in range(antibruteforce.MAX_ECHECS):
+            antibruteforce.demander_essai('awa@example.com', ATTAQUANT)
+        self.assertTrue(antibruteforce.demander_essai('awa@example.com', ATTAQUANT))
+        # Le robot change d'adresse à chaque demande : une entrée de plus par adresse, jusqu'à
+        # vider le cache ordinaire. On simule le pire : tout ce cache est effacé.
+        caches['default'].clear()
+        self.assertTrue(antibruteforce.demander_essai('awa@example.com', ATTAQUANT))

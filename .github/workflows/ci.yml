@@ -1,6 +1,5 @@
 # Vérifie chaque pull request et chaque push sur master. Gratuit : le dépôt est public.
-# Pour l'instant, Render déploie SANS attendre ce résultat (render.yaml : autoDeployTrigger: commit).
-# Quand cette vérification aura été verte sur master, passer render.yaml à « checksPass ».
+# Render ne met en ligne que si cette vérification est verte (render.yaml : autoDeployTrigger: checksPass).
 name: CI
 
 on:

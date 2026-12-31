@@ -6,7 +6,7 @@ opération (voir config/cache.py). Il disparaît `duration` secondes après la p
 """
 import time
 
-from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
+from rest_framework.throttling import AnonRateThrottle, SimpleRateThrottle, UserRateThrottle
 
 from authentification.antibruteforce import compter
 
@@ -33,3 +33,15 @@ class LimiteAnonyme(LimiteExacte, AnonRateThrottle):
 
 class LimiteUtilisateur(LimiteExacte, UserRateThrottle):
     """Par compte connecté."""
+
+
+class LimiteSite(LimiteExacte, SimpleRateThrottle):
+    """Un seul compteur pour tout le site, quelle que soit l'adresse IP.
+
+    Les limites par adresse ne servent à rien contre un robot qui change d'adresse à chaque
+    demande (réseaux de « proxys résidentiels », IPv6, téléphones…). Celle-ci plafonne ce que
+    tout le site peut dépenser : emails de Brevo, comptes créés, appels à l'IA. À régler bien
+    au-dessus d'une journée normale, sinon ce sont les vrais visiteurs qui seraient refusés.
+    """
+    def get_cache_key(self, request, view):
+        return f'throttle_site_{self.scope}'

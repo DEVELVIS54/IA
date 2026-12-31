@@ -10,8 +10,10 @@ from rest_framework_simplejwt.serializers import TokenObtainPairSerializer, Toke
 
 from .antibruteforce import demander_essai, essai_reussi, message_attente
 
+from .jetables import domaine_jetable
+
 User = get_user_model()
-MSG_EMAIL_PRIS = "Cet email est déjà utilisé."
+MSG_EMAIL_JETABLE = "Les adresses email jetables ne sont pas acceptées. Utilisez votre adresse habituelle."
 
 
 def chercher_par_email(email, **filtres):
@@ -60,11 +62,18 @@ class InscriptionSerializer(serializers.ModelSerializer):
         model = User
         fields = ['email', 'password']
 
+    # Compte qui avait déjà cette adresse, ou None. On ne le dit pas au visiteur : la réponse
+    # est la même que pour un nouveau compte, et c'est le propriétaire qui reçoit un email.
+    # Sinon, un robot qui change d'adresse IP à chaque essai pouvait tester des milliers
+    # d'emails, puis n'attaquer que les comptes qui existent.
+    compte_existant = None
+
     def validate_email(self, value):
         # On vérifie exactement la valeur qui sera enregistrée.
         value = value.lower()
-        if chercher_par_email(value):
-            raise serializers.ValidationError(MSG_EMAIL_PRIS)
+        if domaine_jetable(value):
+            raise serializers.ValidationError(MSG_EMAIL_JETABLE)
+        self.compte_existant = chercher_par_email(value)
         return value
 
     def validate(self, attrs):
@@ -76,6 +85,12 @@ class InscriptionSerializer(serializers.ModelSerializer):
         return attrs
 
     def create(self, validated_data):
+        """Nouveau compte, ou le compte qui existait déjà (voir compte_existant)."""
+        if self.compte_existant:
+            # Même calcul, volontairement lent, que pour un vrai compte : le temps de réponse
+            # ne doit pas trahir l'adresse.
+            make_password(validated_data['password'])
+            return self.compte_existant
         try:
             with transaction.atomic():
                 return User.objects.create_user(
@@ -86,7 +101,10 @@ class InscriptionSerializer(serializers.ModelSerializer):
         except IntegrityError:
             # Double appui sur « S'inscrire » : les deux demandes ont passé la vérification,
             # et c'est la base qui refuse la seconde.
-            raise serializers.ValidationError({'email': [MSG_EMAIL_PRIS]})
+            self.compte_existant = chercher_par_email(validated_data['email'])
+            if not self.compte_existant:
+                raise
+            return self.compte_existant
 
 
 class UserSerializer(serializers.ModelSerializer):
