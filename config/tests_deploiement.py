@@ -32,8 +32,8 @@ class RenderTests(SimpleTestCase):
         for interdit in ('%(r)s', '%(q)s', '%(f)s'):
             self.assertNotIn(interdit, commande)
 
-    def test_deploiement_a_chaque_commit_tant_que_la_ci_n_est_pas_verte(self):
-        self.assertIn('\n    autoDeployTrigger: commit\n', lire('render.yaml'))
+    def test_mise_en_ligne_seulement_si_la_ci_est_verte(self):
+        self.assertIn('\n    autoDeployTrigger: checksPass\n', lire('render.yaml'))
 
 
 class GitHubTests(SimpleTestCase):

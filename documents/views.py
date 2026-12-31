@@ -16,7 +16,7 @@ from juridique.models import Conversation, Message
 from juridique.services.client_ia import IAOccupee, place_ia
 from juridique.services.rag_service import (
     ENVOI_MAX, MARQUEUR_DOCUMENT, PASSAGES_AVEC_DOCUMENT, RAGService, ReponseVide, couper_document,
-    _neutraliser_balises,
+    _neutraliser_balises, desactiver_images,
 )
 from juridique.services.statuts_textes import avertissement
 
@@ -195,7 +195,8 @@ class DocumentUploadView(APIView):
                 )
 
             essai = None  # l'IA a répondu : l'essai a coûté, il ne sera pas rendu
-            analyse = (response.choices[0].message.content or '').strip()
+            # Les images deviennent des liens : un PDF piégé ne peut pas faire fuiter l'analyse.
+            analyse = desactiver_images(response.choices[0].message.content or '').strip()
             if not analyse:
                 raise ReponseVide("L'IA a renvoyé une analyse vide")
             analyse = extrait.avertissement + analyse + avertissement(chunks, analyse)

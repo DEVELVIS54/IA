@@ -13,8 +13,8 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
-from .antibruteforce import compter, debloquer, empreinte
-from config.limites import LimiteAnonyme
+from .antibruteforce import compter, debloquer, empreinte, marquer_adresse_connue
+from config.limites import LimiteAnonyme, LimiteSite
 
 from .emails import envoyer_reinitialisation, envoyer_verification
 from .serializers import (ChangePasswordSerializer, CustomTokenObtainPairSerializer, EmailSerializer,
@@ -77,6 +77,27 @@ class RenouvellementRateThrottle(LimiteAnonyme):
     scope = 'renouvellement'
 
 
+class InscriptionsSiteThrottle(LimiteSite):
+    scope = 'inscriptions_site'
+
+
+class EmailsVerificationSiteThrottle(LimiteSite):
+    scope = 'emails_verification_site'
+
+
+class EmailsReinitialisationSiteThrottle(LimiteSite):
+    scope = 'emails_reinitialisation_site'
+
+
+def _plafond_site_atteint(limite, request, view):
+    """Compte un email pour tout le site ; vrai si le plafond du jour est dépassé.
+
+    Le visiteur reçoit quand même la réponse habituelle : lui dire « plus d'emails aujourd'hui »
+    apprendrait à un robot que son attaque a réussi.
+    """
+    return not limite.allow_request(request, view)
+
+
 class LoginRateThrottle(LimiteAnonyme):
     """Par adresse IP ET par compte : deux voisins de réseau mobile ne se gênent pas."""
     scope = 'login'
@@ -103,14 +124,27 @@ class InscriptionView(APIView):
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         # Comptées ici, et non à l'entrée : un mot de passe refusé ne prend la place de personne.
-        for limite in (InscriptionRateThrottle(), EmailsJourThrottle()):
+        for limite in (InscriptionRateThrottle(), EmailsJourThrottle(), InscriptionsSiteThrottle()):
             if not limite.allow_request(request, self):
                 self.throttled(request, limite.wait())
         user = serializer.save()
-        envoi_ok = envoyer_verification(request, user)
+        envoi_ok = True
+        if serializer.compte_existant:
+            # Adresse déjà inscrite : même réponse que pour un nouveau compte. Le propriétaire
+            # reçoit, selon le cas, un nouveau lien d'activation ou un lien pour choisir un
+            # nouveau mot de passe (c'est souvent quelqu'un qui a oublié qu'il avait un compte).
+            if user.is_active and _envoi_autorise(user):
+                if user.email_verifie:
+                    if not _plafond_site_atteint(EmailsReinitialisationSiteThrottle(), request, self):
+                        envoyer_reinitialisation(request, user)
+                elif not _plafond_site_atteint(EmailsVerificationSiteThrottle(), request, self):
+                    envoyer_verification(request, user)
+        elif not _plafond_site_atteint(EmailsVerificationSiteThrottle(), request, self):
+            envoi_ok = envoyer_verification(request, user)
         return Response({
             'message': "Compte créé. Ouvrez l'email que nous venons d'envoyer pour l'activer.",
-            'email': user.email,
+            # L'adresse telle qu'elle a été écrite, en minuscules : jamais celle du compte trouvé.
+            'email': serializer.validated_data['email'],
             'email_envoye': envoi_ok,
             'verification_requise': True,
         }, status=status.HTTP_201_CREATED)
@@ -126,7 +160,8 @@ class RenvoyerVerificationView(APIView):
         demande.is_valid(raise_exception=True)
         email = demande.validated_data.get('email')
         user = chercher_par_email(email, is_active=True, email_verifie=False)
-        if user and _envoi_autorise(user):
+        if (user and _envoi_autorise(user)
+                and not _plafond_site_atteint(EmailsVerificationSiteThrottle(), request, self)):
             envoyer_verification(request, user)
         return Response({'message': MSG_ENVOI_GENERIQUE})
 
@@ -141,7 +176,8 @@ class MotDePasseOublieView(APIView):
         demande.is_valid(raise_exception=True)
         email = demande.validated_data.get('email')
         user = chercher_par_email(email, is_active=True)
-        if user and _envoi_autorise(user):
+        if (user and _envoi_autorise(user)
+                and not _plafond_site_atteint(EmailsReinitialisationSiteThrottle(), request, self)):
             envoyer_reinitialisation(request, user)
         return Response({'message': MSG_ENVOI_GENERIQUE})
 
@@ -172,6 +208,9 @@ def verifier_email(request):
                      code=400)
     user.email_verifie = True
     user.save(update_fields=['email_verifie'])
+    # Celui qui a reçu le lien est le propriétaire : son adresse devient connue, il pourra se
+    # connecter même si le site est en mode défense (voir antibruteforce.py).
+    marquer_adresse_connue(user.email, request.META.get('REMOTE_ADDR', ''))
     return _page(request, 'Email confirmé', 'Votre compte est activé. Vous pouvez maintenant vous connecter à FasoX IA.', succes=True)
 
 

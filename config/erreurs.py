@@ -11,6 +11,7 @@ def gerer_erreur(exc, context):
     # Pour Django, Ratelimited est une sorte de « permission refusée » (403) : l'utilisateur
     # croyait avoir perdu ses droits. Le bon code est 429, « trop de demandes ».
     if isinstance(exc, Ratelimited):
-        return Response({'erreur': MSG_QUOTA, 'detail': MSG_QUOTA},
+        message = getattr(exc, 'message', MSG_QUOTA)  # par jour, ou pour tout le site
+        return Response({'erreur': message, 'detail': message},
                         status=status.HTTP_429_TOO_MANY_REQUESTS)
     return exception_handler(exc, context)

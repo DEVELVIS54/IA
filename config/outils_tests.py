@@ -1,7 +1,22 @@
 """Réglages communs aux tests de sécurité (aucun effet en ligne)."""
+from django.core.cache import caches
+from django.core.cache.backends.locmem import LocMemCache
 from django.test import override_settings
 
-LOCMEM = {'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}}
+class LocMemAvecSecurite(LocMemCache):
+    """Cache des tests : le vider (cache.clear() au début d'un test) vide aussi celui des verrous,
+    sinon les essais de connexion d'un test compteraient dans le suivant."""
+    def clear(self):
+        super().clear()
+        caches['securite'].clear()
+
+
+LOCMEM = {
+    'default': {'BACKEND': 'config.outils_tests.LocMemAvecSecurite'},
+    # Comme en ligne : les verrous de connexion à part (antibruteforce.securite()).
+    'securite': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'securite',
+                 'OPTIONS': {'MAX_ENTRIES': 200000}},
+}
 
 # DEBUG vaut toujours False pendant les tests, mais les réglages HTTPS dépendent de la
 # variable d'environnement : on les neutralise pour obtenir le même résultat partout.

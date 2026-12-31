@@ -18,20 +18,23 @@ class EmailUniqueTests(BaseAPITestCase):
         self.assertEqual((r.status_code, r.data['email']), (201, 'awa@example.com'))
         self.assertTrue(User.objects.filter(email='awa@example.com', username='awa@example.com').exists())
 
-    def test_double_refuse_quelle_que_soit_la_casse(self):
+    def test_double_jamais_cree_quelle_que_soit_la_casse(self):
+        # Réponse identique à une vraie inscription (SEC-03), mais aucun second compte.
         self.poster('inscription', email='awa@example.com', password=MDP)
         for doublon in ('awa@example.com', 'Awa@example.com', 'awa@EXAMPLE.COM'):
             r = self.poster('inscription', email=doublon, password=MDP)
-            self.assertEqual(r.status_code, 400, doublon)
-            self.assertEqual(r.data, {'email': ['Cet email est déjà utilisé.']})
+            self.assertEqual((r.status_code, r.data['email']), (201, 'awa@example.com'), doublon)
         self.assertEqual(User.objects.count(), 1)
 
     def test_deux_inscriptions_simultanees(self):
         # La seconde passe la vérification avant que la première soit enregistrée : la base refuse.
         self.creer('awa@example.com')
-        with mock.patch('authentification.serializers.chercher_par_email', return_value=None):
+        vraie_recherche = __import__('authentification.serializers', fromlist=['x']).chercher_par_email
+        with mock.patch('authentification.serializers.chercher_par_email',
+                        side_effect=[None, vraie_recherche('awa@example.com')]):
             r = self.poster('inscription', email='awa@example.com', password=MDP)
-        self.assertEqual((r.status_code, r.data), (400, {'email': ['Cet email est déjà utilisé.']}))
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(User.objects.count(), 1)
 
     def test_connexion_quelle_que_soit_la_casse(self):
         self.creer('awa@example.com')
