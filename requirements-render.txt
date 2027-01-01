@@ -3,21 +3,21 @@
 # requirements.txt ajoute ce qu'il faut pour utiliser sentence-transformers en local.
 # Versions exactes partout : deux builds du même commit installent la même chose.
 Django==5.2.20
-djangorestframework==3.18.2
+djangorestframework==3.18.3
 djangorestframework-simplejwt==5.5.1
 django-cors-headers==4.9.0
 django-ratelimit==4.1.0
 django-redis==6.0.0
-psycopg2-binary==2.9.11
-pgvector==0.4.2
+psycopg2-binary==2.9.13
+pgvector==0.5.1
 gunicorn==25.3.0
 python-decouple==3.8
-python-dotenv==1.2.2
+python-dotenv==1.2.5
 pypdf==7.4.2
 openai==2.37.0
 whitenoise==6.12.0
-requests==2.33.1
-numpy==2.4.4
+requests==2.34.2
+numpy==2.6.0
 onnxruntime==1.32.0
 sentencepiece==0.2.3
 dj-database-url==3.2.0
