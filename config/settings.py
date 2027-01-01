@@ -129,6 +129,8 @@ REST_FRAMEWORK = {
         'user': '200/hour',
         'login': '5/minute',        # par adresse IP et par compte
         'login_ip': '20/minute',    # par adresse IP, tous comptes confondus
+        'code_connexion': '10/minute',        # saisie du code email de connexion, par adresse IP
+        'code_connexion_renvoi': '5/minute',  # « renvoyer le code », par adresse IP
         # Par adresse IP. Au Burkina, tout un quartier ou une école peut partager la même :
         # ces limites arrêtent un robot, pas une classe qui s'inscrit.
         'inscription': '20/hour',         # comptes réellement créés
@@ -299,6 +301,11 @@ DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='no-reply@fasox.local'
 EMAIL_FROM_NAME = config('EMAIL_FROM_NAME', default='FasoX IA')
 EMAIL_BACKEND = ('authentification.brevo.BrevoBackend' if BREVO_API_KEY or SUR_RENDER
                  else 'django.core.mail.backends.console.EmailBackend')
+# Double authentification des utilisateurs : code par email à la connexion depuis un nouvel
+# appareil (authentification/code_connexion.py). Plafond du site pour ces emails, par jour.
+CODE_CONNEXION_ACTIF = config('CODE_CONNEXION_ACTIF', default=True, cast=bool)
+CODE_CONNEXION_EMAILS_SITE_JOUR = config('CODE_CONNEXION_EMAILS_SITE_JOUR', default=150, cast=int)
+
 # Lien « Ouvrir FasoX IA » des emails et des pages de confirmation.
 FRONTEND_URL = config('FRONTEND_URL', default='https://develvis54.github.io/fasox-ia-web/')
 # Durée de validité du lien de vérification (le lien de réinitialisation est limité à 1 h).

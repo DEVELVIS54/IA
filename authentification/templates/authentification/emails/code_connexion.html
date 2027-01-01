@@ -1,0 +1,8 @@
+{% extends "authentification/emails/base.html" %}
+{% block contenu %}
+<p style="margin:0 0 14px;font-size:20px;font-weight:bold">Votre code de connexion</p>
+<p style="margin:0 0 22px">Pour vous connecter à FasoX IA, entrez ce code :</p>
+<p style="margin:0 0 22px;font-size:32px;font-weight:bold;letter-spacing:.2em">{{ code }}</p>
+<p style="margin:0 0 10px;font-size:13px;color:#6b6b6b">Valable {{ minutes }} minutes. Ne le donnez à personne : l'équipe de FasoX IA ne vous le demandera jamais.</p>
+<p style="margin:0;font-size:13px;color:#6b6b6b">Si vous n'êtes pas en train de vous connecter, quelqu'un connaît votre mot de passe : changez-le tout de suite avec « Mot de passe oublié ».</p>
+{% endblock %}

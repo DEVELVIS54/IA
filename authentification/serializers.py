@@ -10,6 +10,7 @@ from rest_framework_simplejwt.serializers import TokenObtainPairSerializer, Toke
 
 from .antibruteforce import demander_essai, essai_reussi, message_attente
 
+from . import code_connexion
 from .jetables import domaine_jetable
 
 User = get_user_model()
@@ -120,6 +121,8 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         super().__init__(*args, **kwargs)
         # Reçu tel quel : mot_de_passe_correct() s'occupe des espaces.
         self.fields['password'].trim_whitespace = False
+        # Jeton donné après un code email réussi : cet appareil n'a plus besoin de code (30 jours).
+        self.fields['appareil'] = serializers.CharField(required=False, allow_blank=True, write_only=True)
 
     def validate(self, attrs):
         email = attrs.get('email')
@@ -152,15 +155,25 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
                 'detail': "Confirmez d'abord votre adresse email : ouvrez le lien que nous vous avons envoyé.",
             })
 
+        # Double authentification : appareil inconnu -> code par email, aucun jeton pour l'instant.
+        if code_connexion.actif() and not code_connexion.appareil_reconnu(user, attrs.get('appareil')):
+            try:
+                return code_connexion.lancer_defi(user)
+            except code_connexion.EnvoiImpossible as e:
+                raise exceptions.Throttled(detail=str(e))
+
         # Date lue par le tableau de bord (« Comptes connectés »). Le réglage UPDATE_LAST_LOGIN
         # ne suffirait pas : cette méthode remplace celle qui l'utilise.
         update_last_login(None, user)
+        return jetons_pour(user)
 
-        refresh = self.get_token(user)
-        return {
-            'access': str(refresh.access_token),
-            'refresh': str(refresh),
-        }
+
+def jetons_pour(user):
+    refresh = CustomTokenObtainPairSerializer.get_token(user)
+    return {
+        'access': str(refresh.access_token),
+        'refresh': str(refresh),
+    }
 
 
 class RenouvellementSerializer(TokenRefreshSerializer):

@@ -53,7 +53,8 @@ class VerificationEmailTests(TestCase):
         self.assertTrue(User.objects.get(email='awa@example.com').email_verifie)
         r = self.api.post('/api/auth/connexion/', {'email': 'awa@example.com', 'password': MDP}, format='json')
         self.assertEqual(r.status_code, 200)
-        self.assertIn('access', r.data)
+        self.assertTrue(r.data['code_requis'])  # puis le code reçu par email (tests_code_connexion)
+        self.assertNotIn('access', r.data)
 
     def test_lien_falsifie_refuse(self):
         self.inscrire()
