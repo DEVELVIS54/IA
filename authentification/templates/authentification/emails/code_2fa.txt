@@ -1,5 +1,5 @@
-{% autoescape off %}Activation de la double authentification de FasoX IA.
+{% autoescape off %}Connexion à l'administration de FasoX IA.
 
 Code (valable {{ minutes }} minutes) : {{ code }}
 
-Si vous n'êtes pas en train d'activer la double authentification, quelqu'un connaît votre mot de passe : changez-le tout de suite.{% endautoescape %}
+Si vous n'êtes pas en train de vous connecter, quelqu'un connaît votre mot de passe : changez-le tout de suite.{% endautoescape %}

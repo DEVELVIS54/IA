@@ -47,7 +47,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
-    # Code du téléphone exigé pour /admin/ et /gestion/ (double authentification des comptes staff).
+    # Code reçu par email exigé pour l'administration et /gestion/ (double authentification des comptes staff).
     'authentification.deux_facteurs.DeuxFacteursMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
@@ -175,6 +175,11 @@ X_FRAME_OPTIONS = 'DENY'
 SECURE_BROWSER_XSS_FILTER = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = 'strict-origin-when-cross-origin'
+
+# Adresse de l'administration. En ligne : un chemin secret (ADMIN_CHEMIN dans Render), pour que
+# les robots qui essaient /admin/ sur tous les sites ne trouvent même pas la page de connexion.
+# Ce n'est qu'une couche en plus : le verrou anti-force brute et le code email restent la vraie défense.
+ADMIN_CHEMIN = config('ADMIN_CHEMIN', default='admin').strip().strip('/') + '/'
 # Seuls l'administration et /gestion/ utilisent des sessions (les applis ont des jetons) :
 # une session d'administrateur oubliée sur un PC partagé ne reste ouverte que 8 heures, pas 2 semaines.
 SESSION_COOKIE_AGE = 8 * 3600

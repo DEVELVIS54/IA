@@ -1,7 +1,7 @@
 {% extends "authentification/emails/base.html" %}
 {% block contenu %}
-<p style="margin:0 0 14px;font-size:20px;font-weight:bold">Activation de la double authentification</p>
-<p style="margin:0 0 22px">Pour protéger l'administration de FasoX IA, entrez ce code sur la page d'activation :</p>
+<p style="margin:0 0 14px;font-size:20px;font-weight:bold">Connexion à l'administration</p>
+<p style="margin:0 0 22px">Pour ouvrir l'administration de FasoX IA, entrez ce code :</p>
 <p style="margin:0 0 22px;font-size:32px;font-weight:bold;letter-spacing:.2em">{{ code }}</p>
-<p style="margin:0;font-size:13px;color:#6b6b6b">Le code est valable {{ minutes }} minutes. Si vous n'êtes pas en train d'activer la double authentification, quelqu'un connaît votre mot de passe : changez-le tout de suite.</p>
+<p style="margin:0;font-size:13px;color:#6b6b6b">Le code est valable {{ minutes }} minutes et ne sert qu'une fois. Si vous n'êtes pas en train de vous connecter, quelqu'un connaît votre mot de passe : changez-le tout de suite.</p>
 {% endblock %}
