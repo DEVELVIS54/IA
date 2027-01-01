@@ -5,6 +5,7 @@ from unittest import mock
 from django.contrib.auth.hashers import MD5PasswordHasher
 from django.core import mail
 from django.core.cache import cache
+from django.test import override_settings
 from rest_framework_simplejwt.tokens import RefreshToken
 from config.outils_tests import tests_rapides
 
@@ -111,6 +112,8 @@ class EntreesInvalidesTests(BaseAPITestCase):
 
 
 @tests_rapides
+# Sujet : le mot de passe et les jetons ; le code email a ses tests (tests_code_connexion).
+@override_settings(CODE_CONNEXION_ACTIF=False)
 class ConnexionEtJetonsTests(BaseAPITestCase):
     """FX-11 : dernière connexion exacte, et nouveaux jetons après un changement de mot de passe."""
     def test_derniere_connexion_remplie_par_l_api(self):

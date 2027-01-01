@@ -16,10 +16,11 @@ from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from .antibruteforce import compter, debloquer, empreinte, marquer_adresse_connue
 from config.limites import LimiteAnonyme, LimiteSite
 
+from . import code_connexion
 from .emails import envoyer_reinitialisation, envoyer_verification
 from .serializers import (ChangePasswordSerializer, CustomTokenObtainPairSerializer, EmailSerializer,
                           InscriptionSerializer, RenouvellementSerializer, UserSerializer,
-                          chercher_par_email)
+                          chercher_par_email, jetons_pour)
 from .tokens import reset_token, verification_token
 
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
@@ -253,6 +254,46 @@ def reinitialiser_mot_de_passe(request):
 class CustomTokenObtainPairView(TokenObtainPairView):
     throttle_classes = [LoginRateThrottle, LoginIPRateThrottle]
     serializer_class = CustomTokenObtainPairSerializer
+
+
+class CodeConnexionThrottle(LimiteAnonyme):
+    scope = 'code_connexion'
+
+
+class RenvoiCodeThrottle(LimiteAnonyme):
+    scope = 'code_connexion_renvoi'
+
+
+class CodeConnexionView(APIView):
+    """Deuxième étape de la connexion : le code reçu par email (voir code_connexion.py)."""
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [CodeConnexionThrottle]
+
+    def post(self, request):
+        donnees = request.data if isinstance(request.data, dict) else {}
+        try:
+            user = code_connexion.valider(donnees.get('defi'), donnees.get('code'))
+        except code_connexion.CodeRefuse as e:
+            return Response({'detail': e.message}, status=e.code_http)
+        reponse = jetons_pour(user)
+        if donnees.get('se_souvenir', True) not in (False, 'false', '0', 0):
+            reponse['appareil'] = code_connexion.jeton_appareil(user)
+        return Response(reponse)
+
+
+class RenvoyerCodeView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [RenvoiCodeThrottle]
+
+    def post(self, request):
+        donnees = request.data if isinstance(request.data, dict) else {}
+        try:
+            code_connexion.renvoyer(donnees.get('defi'))
+        except code_connexion.EnvoiImpossible as e:
+            return Response({'detail': str(e)}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+        return Response({'detail': "Un nouveau code vient d'être envoyé."})
 
 
 class RenouvellementView(TokenRefreshView):

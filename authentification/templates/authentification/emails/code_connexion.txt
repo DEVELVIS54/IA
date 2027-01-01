@@ -1,0 +1,6 @@
+{% autoescape off %}Connexion à FasoX IA.
+
+Votre code (valable {{ minutes }} minutes) : {{ code }}
+
+Ne le donnez à personne : l'équipe de FasoX IA ne vous le demandera jamais.
+Si vous n'êtes pas en train de vous connecter, quelqu'un connaît votre mot de passe : changez-le tout de suite avec « Mot de passe oublié ».{% endautoescape %}

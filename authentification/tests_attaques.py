@@ -32,6 +32,8 @@ def essai(email, ip, mdp):
 
 
 @tests_rapides
+# Sujet : le mot de passe et les jetons ; le code email a ses tests (tests_code_connexion).
+@override_settings(CODE_CONNEXION_ACTIF=False)
 class PlafondJourParCompteTests(BaseAPITestCase):
     """SEC-01 : 50 essais toutes les 15 minutes faisaient 4 800 essais par jour sur un compte."""
 
@@ -57,6 +59,8 @@ class PlafondJourParCompteTests(BaseAPITestCase):
 
 
 @tests_rapides
+# Sujet : le mot de passe et les jetons ; le code email a ses tests (tests_code_connexion).
+@override_settings(CODE_CONNEXION_ACTIF=False)
 class ModeDefenseTests(BaseAPITestCase):
     """SEC-02 : « credential stuffing », un essai par compte, chacun depuis une autre adresse."""
 
