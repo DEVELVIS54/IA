@@ -31,17 +31,19 @@ def _ip_client(group, request):
     return request.META.get('REMOTE_ADDR', '')
 
 
-# Anti-force brute sur la connexion à l'administration Django (/admin/login/).
-admin.site.login = ratelimit(key=_ip_client, rate='10/m', method='POST', block=True)(admin.site.login)
+# Anti-force brute sur la connexion à l'administration Django (<ADMIN_CHEMIN>login/).
+# Garder la vue d'origine : recharger ce fichier (tests de ADMIN_CHEMIN) ne doit pas empiler la limite.
+admin.site._login_sans_limite = getattr(admin.site, '_login_sans_limite', admin.site.login)
+admin.site.login = ratelimit(key=_ip_client, rate='10/m', method='POST', block=True)(admin.site._login_sans_limite)
 
 
 urlpatterns = [
     path('healthz/', healthz),
     path('reveil/', reveil),
-    # Avant admin/ : sinon l'administration de Django prendrait ces adresses pour les siennes.
-    path('admin/2fa/', deux_facteurs.verifier, name='deux-facteurs'),
-    path('admin/2fa/activer/', deux_facteurs.activer, name='deux-facteurs-activer'),
-    path('admin/', admin.site.urls),
+    # Adresse de l'administration : ADMIN_CHEMIN (une adresse secrète en ligne, « admin/ » par défaut).
+    # 2fa/ avant : sinon l'administration de Django prendrait cette adresse pour la sienne.
+    path(f'{settings.ADMIN_CHEMIN}2fa/', deux_facteurs.verifier, name='deux-facteurs'),
+    path(settings.ADMIN_CHEMIN, admin.site.urls),
     path('gestion/', include('juridique.gestion_urls')),
     path('api/auth/', include('authentification.urls')),    
     path('api/', include('juridique.urls')),

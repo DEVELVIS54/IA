@@ -12,7 +12,7 @@ import os
 
 from django.core.management.base import BaseCommand
 
-from authentification.models import DeuxFacteurs, User
+from authentification.models import User
 
 
 class Command(BaseCommand):
@@ -37,12 +37,3 @@ class Command(BaseCommand):
         user.save()
         action = 'créé' if cree else 'mis à jour'
         self.stdout.write(f'Compte admin {action} (mot de passe appliqué).')
-
-        # Secours ultime : téléphone ET codes de secours perdus. Mettre la variable à 1 dans
-        # Render, redéployer, puis LA RETIRER : tant qu'elle reste, chaque déploiement efface
-        # la double authentification, qu'il faudra réactiver (avec le code reçu par email).
-        if os.environ.get('DJANGO_SUPERUSER_2FA_REINITIALISER') == '1':
-            supprimes, _ = DeuxFacteurs.objects.filter(utilisateur=user).delete()
-            self.stdout.write('Double authentification du compte admin retirée : '
-                              'retirez DJANGO_SUPERUSER_2FA_REINITIALISER de Render.' if supprimes
-                              else 'Double authentification : rien à retirer.')
